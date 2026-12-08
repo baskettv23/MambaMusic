@@ -7,7 +7,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import okhttp3.OkHttpClient
 import org.json.JSONArray
+import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.Page
+import org.schabi.newpipe.extractor.channel.ChannelInfoItem
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
@@ -70,19 +73,92 @@ object MusicRepo {
 
     // ---------- Búsqueda ----------
 
-    /** Busca canciones en YouTube Music. Llamar fuera del hilo principal. */
-    fun search(query: String): List<Song> {
+    /** Un artista de YouTube Music. */
+    data class Artist(val name: String, val thumb: String)
+
+    private val artistThumbs = ConcurrentHashMap<String, String>()
+    fun artistThumb(name: String) = artistThumbs[name] ?: ""
+
+    /**
+     * Búsqueda por páginas: la primera trae ~20 canciones y [more] va trayendo más,
+     * así un artista como Daddy Yankee sale con todo su catálogo.
+     */
+    class SongSearch(val query: String) {
+        private val service = ServiceList.YouTube
+        private val handler = service.searchQHFactory.fromQuery(
+            query, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), ""
+        )
+        private var next: Page? = null
+        private var started = false
+        val songs = mutableListOf<Song>()
+        val hasMore: Boolean get() = !started || Page.isValid(next)
+
+        /** Trae la siguiente página. Devuelve todas las canciones hasta ahora. */
+        @Synchronized
+        fun more(): List<Song> {
+            if (started && !Page.isValid(next)) return songs.toList()
+            val items: List<InfoItem> = if (!started) {
+                val info = SearchInfo.getInfo(service, handler)
+                next = info.nextPage
+                info.relatedItems
+            } else {
+                val page = SearchInfo.getMoreItems(service, handler, next)
+                next = page.nextPage
+                page.items
+            }
+            started = true
+            val known = songs.map { it.id }.toHashSet()
+            songs += MusicRepo.toSongs(items).filter { known.add(it.id) }
+            return songs.toList()
+        }
+    }
+
+    /** Busca canciones en YouTube Music (varias páginas). Llamar fuera del hilo principal. */
+    fun search(query: String, pages: Int = 3): List<Song> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
-        listCache[q]?.let { (time, songs) ->
+        val cacheKey = "$q#$pages"
+        listCache[cacheKey]?.let { (time, songs) ->
             if (System.currentTimeMillis() - time < 30 * 60_000) return songs
         }
+        val s = SongSearch(q)
+        var songs = s.more()
+        var n = 1
+        while (n < pages && s.hasMore) {
+            songs = runCatching { s.more() }.getOrDefault(songs)
+            n++
+        }
+        listCache[cacheKey] = System.currentTimeMillis() to songs
+        return songs
+    }
+
+    /** Busca artistas (para el carrusel de artistas en Buscar). */
+    fun searchArtists(query: String): List<Artist> {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
         val service = ServiceList.YouTube
         val handler = service.searchQHFactory.fromQuery(
-            q, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), ""
+            q, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_ARTISTS), ""
         )
-        val info = SearchInfo.getInfo(service, handler)
-        val songs = info.relatedItems
+        return SearchInfo.getInfo(service, handler).relatedItems
+            .filterIsInstance<ChannelInfoItem>()
+            .map { Artist(it.name ?: "", it.thumbnails.maxByOrNull { t -> t.height }?.url ?: "") }
+            .filter { it.name.isNotBlank() }
+            .distinctBy { it.name.lowercase() }
+            .take(10)
+            .onEach { artistThumbs[it.name] = it.thumb }
+    }
+
+    /** Todo lo de un artista: muchas páginas de canciones, primero las suyas. */
+    fun artistSongs(name: String): List<Song> {
+        val all = search(name, pages = 8)
+        val key = name.lowercase()
+        val (mine, others) = all.partition { it.artist.lowercase().contains(key) }
+        return mine + others
+    }
+
+    private fun toSongs(items: List<InfoItem>): List<Song> {
+        val songs = items
             .filterIsInstance<StreamInfoItem>()
             .mapNotNull { item ->
                 val id = videoIdFromUrl(item.url) ?: return@mapNotNull null
@@ -97,7 +173,6 @@ object MusicRepo {
             }
             .distinctBy { it.id }
         songs.forEach { songCache[it.id] = it }
-        listCache[q] = System.currentTimeMillis() to songs
         return songs
     }
 

@@ -439,6 +439,9 @@ private fun SearchScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen:
     val focus = LocalFocusManager.current
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var typing by remember { mutableStateOf(false) }
+    var session by remember { mutableStateOf<MusicRepo.SongSearch?>(null) }
+    var artists by remember { mutableStateOf<List<MusicRepo.Artist>>(emptyList()) }
+    var loadingMore by remember { mutableStateOf(false) }
 
     fun search() {
         val q = query.trim()
@@ -446,11 +449,32 @@ private fun SearchScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen:
         focus.clearFocus()
         typing = false
         results = null
+        artists = emptyList()
         searched = q
+        val ss = MusicRepo.SongSearch(q)
+        session = ss
         scope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { MusicRepo.search(q) } }
-            results = r.getOrNull() ?: emptyList()
-            failed = r.isFailure
+            val r = withContext(Dispatchers.IO) { runCatching { ss.more() } }
+            if (session === ss) {
+                results = r.getOrNull() ?: emptyList()
+                failed = r.isFailure
+            }
+        }
+        scope.launch {
+            val a = withContext(Dispatchers.IO) { runCatching { MusicRepo.searchArtists(q) }.getOrDefault(emptyList()) }
+            if (session === ss) artists = a
+        }
+    }
+
+    /** Trae más canciones cuando llegas al final de la lista. */
+    fun loadMore() {
+        val ss = session ?: return
+        if (loadingMore || !ss.hasMore || results == null) return
+        loadingMore = true
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { ss.more() } }
+            if (session === ss) r.getOrNull()?.let { results = it }
+            loadingMore = false
         }
     }
     LaunchedEffect(Unit) { if (searched.isNotEmpty() && results?.isEmpty() == true) { query = searched; search() } }
@@ -530,7 +554,41 @@ private fun SearchScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen:
                 }
             }
         } else {
-            SongList(results, failed, conn, t.nothingFound, from = searched)
+            val list = results
+            LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
+                if (artists.isNotEmpty()) {
+                    item {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        ) {
+                            items(artists) { a ->
+                                Column(
+                                    Modifier.width(96.dp).clickable { onOpen("artist:${a.name}") },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    AsyncImage(
+                                        model = a.thumb, contentDescription = null, contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(96.dp).clip(CircleShape).background(p.card),
+                                    )
+                                    Text(a.name, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+                songItems(list, failed, conn, t.nothingFound, searched)
+                if (!list.isNullOrEmpty() && session?.hasMore == true) {
+                    item(key = "mas-${list.size}") {
+                        LaunchedEffect(list.size) { loadMore() }
+                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -629,13 +687,20 @@ private fun DetailScreen(id: String, conn: PlayerConnection, onBack: () -> Unit)
     val favs by MusicRepo.favorites.collectAsState()
     val recents by MusicRepo.recents.collectAsState()
     val manada = if (id.startsWith("manada:")) Manadas.byKey(id.removePrefix("manada:")) else null
+    val artist = if (id.startsWith("artist:")) id.removePrefix("artist:") else null
 
     var loaded by remember(id) { mutableStateOf<List<Song>?>(null) }
     var failed by remember(id) { mutableStateOf(false) }
     LaunchedEffect(id) {
-        if (manada != null || id == "top") {
+        if (manada != null || artist != null || id == "top") {
             val r = withContext(Dispatchers.IO) {
-                runCatching { if (manada != null) MusicRepo.manada(manada.key) else MusicRepo.search(TOP_QUERY) }
+                runCatching {
+                    when {
+                        manada != null -> MusicRepo.manada(manada.key)
+                        artist != null -> MusicRepo.artistSongs(artist)
+                        else -> MusicRepo.search(TOP_QUERY)
+                    }
+                }
             }
             loaded = r.getOrNull() ?: emptyList()
             failed = r.isFailure
@@ -647,6 +712,7 @@ private fun DetailScreen(id: String, conn: PlayerConnection, onBack: () -> Unit)
         else -> loaded
     }
     val title = when {
+        artist != null -> artist
         manada != null -> manada.genre
         id == "liked" -> t.liked
         id == "recents" -> t.recents
@@ -666,8 +732,12 @@ private fun DetailScreen(id: String, conn: PlayerConnection, onBack: () -> Unit)
             Column(Modifier.statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = p.text) }
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(220.dp).clip(RoundedCornerShape(6.dp))) {
+                    Box(Modifier.size(220.dp).clip(if (artist != null) CircleShape else RoundedCornerShape(6.dp))) {
                         when {
+                            artist != null -> AsyncImage(
+                                model = MusicRepo.artistThumb(artist), contentDescription = null,
+                                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().background(p.card),
+                            )
                             manada != null -> ManadaCover(manada, 220.dp)
                             id == "liked" -> LikedCover(220.dp)
                             id == "recents" -> EmojiCover("🐾", color, 220.dp)
