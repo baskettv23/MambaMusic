@@ -12,6 +12,11 @@ data class AppSettings(
     val normalize: Boolean = true,
     val skipNoMusic: Boolean = true,
     val autoUpdate: Boolean = true,
+    val autoRadio: Boolean = true,
+    val artColors: Boolean = true,
+    val eqEnabled: Boolean = false,
+    val eqPreset: Int = -1,
+    val eqLevels: String = "",
 )
 
 const val DEFAULT_ACCENT = 0xFF3CEB7E
@@ -33,6 +38,11 @@ object Settings {
             normalize = prefs.getBoolean("normalize", true),
             skipNoMusic = prefs.getBoolean("skipNoMusic", true),
             autoUpdate = prefs.getBoolean("autoUpdate", true),
+            autoRadio = prefs.getBoolean("autoRadio", true),
+            artColors = prefs.getBoolean("artColors", true),
+            eqEnabled = prefs.getBoolean("eqEnabled", false),
+            eqPreset = prefs.getInt("eqPreset", -1),
+            eqLevels = prefs.getString("eqLevels", "") ?: "",
         )
     }
 
@@ -46,6 +56,11 @@ object Settings {
             .putBoolean("normalize", s.normalize)
             .putBoolean("skipNoMusic", s.skipNoMusic)
             .putBoolean("autoUpdate", s.autoUpdate)
+            .putBoolean("autoRadio", s.autoRadio)
+            .putBoolean("artColors", s.artColors)
+            .putBoolean("eqEnabled", s.eqEnabled)
+            .putInt("eqPreset", s.eqPreset)
+            .putString("eqLevels", s.eqLevels)
             .apply()
     }
 }

@@ -49,7 +49,7 @@ class YtDataSource(private val client: OkHttpClient) : BaseDataSource(true) {
                 // La dirección pudo vencer: se pide una nueva una vez.
                 closeResponse()
                 MusicRepo.forgetStream(id)
-                start(resolve(id, true), dataSpec)
+                start(MusicRepo.resolveStream(id, forceRefresh = true, avoidDirect = stream?.direct == true), dataSpec)
             }
         } catch (e: IOException) {
             throw e
@@ -81,6 +81,23 @@ class YtDataSource(private val client: OkHttpClient) : BaseDataSource(true) {
         val s = stream ?: throw IOException("Sin audio")
         closeResponse()
         val chunkEnd = if (end > 0) minOf(position + CHUNK, end) else -1L
+        if (s.direct) {
+            // Cliente ANDROID_VR: GET normal con Range, como VIVI Music.
+            val b = Request.Builder().url(s.url)
+                .header("User-Agent", s.userAgent ?: NpDownloader.USER_AGENT)
+                .header("Accept-Encoding", "identity")
+            if (chunkEnd > 0) b.header("Range", "bytes=$position-${chunkEnd - 1}")
+            else if (position > 0) b.header("Range", "bytes=$position-")
+            val r = client.newCall(b.build()).execute()
+            if (!r.isSuccessful) {
+                val code = r.code
+                r.close()
+                throw StatusException(code)
+            }
+            response = r
+            body = r.body?.byteStream()
+            return
+        }
         var url = s.url
         if (chunkEnd > 0) {
             url += "&range=$position-${chunkEnd - 1}"

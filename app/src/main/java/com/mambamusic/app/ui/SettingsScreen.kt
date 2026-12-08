@@ -69,6 +69,7 @@ fun SettingsScreen(onClose: () -> Unit) {
     val t = LocalTxt.current
     val s by Settings.state.collectAsState()
     var picker by remember { mutableStateOf(false) }
+    var eqOpen by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().background(p.bg).clickable(enabled = false) {}
@@ -124,6 +125,21 @@ fun SettingsScreen(onClose: () -> Unit) {
         ToggleCard(t.normalize, t.normalizeDesc, s.normalize) { v -> Settings.update { it.copy(normalize = v) } }
         Spacer(Modifier.height(12.dp))
         ToggleCard(t.skip, t.skipDesc, s.skipNoMusic) { v -> Settings.update { it.copy(skipNoMusic = v) } }
+        Spacer(Modifier.height(12.dp))
+        ToggleCard(t.autoRadio, t.autoRadioDesc, s.autoRadio) { v -> Settings.update { it.copy(autoRadio = v) } }
+        Spacer(Modifier.height(12.dp))
+        ToggleCard(t.artColors, t.artColorsDesc, s.artColors) { v -> Settings.update { it.copy(artColors = v) } }
+        Spacer(Modifier.height(12.dp))
+        ActionCard("🎚️ ${t.equalizer}", if (s.eqEnabled) "✓ ${t.eqDesc}" else t.eqDesc, null) { eqOpen = true }
+        Spacer(Modifier.height(12.dp))
+        CacheCard()
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.surface).padding(18.dp)) {
+            Column {
+                Text("🎵 ${t.source}", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(t.sourceDesc, color = p.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
 
         // ---------- Actualizaciones ----------
         Section(t.updates)
@@ -144,6 +160,7 @@ fun SettingsScreen(onClose: () -> Unit) {
         }
     }
 
+    if (eqOpen) EqDialog { eqOpen = false }
     if (picker) ColorPicker(Color(s.accent), onDismiss = { picker = false }) { c ->
         Settings.update { it.copy(accent = c.toArgb().toLong() and 0xFFFFFFFFL) }
         picker = false
@@ -321,5 +338,118 @@ private fun ColorPicker(start: Color, onDismiss: () -> Unit, onPick: (Color) -> 
         },
         confirmButton = { TextButton(onClick = { onPick(color) }) { Text(t.ok, color = p.accent, fontWeight = FontWeight.Bold) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(t.cancel, color = p.muted) } },
+    )
+}
+
+
+@Composable
+private fun ActionCard(title: String, desc: String, button: String?, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).border(1.dp, p.card, RoundedCornerShape(18.dp))
+            .background(p.surface).clickable(onClick = onClick).padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(desc, color = p.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+        if (button != null) {
+            Box(Modifier.clip(CircleShape).background(p.card).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(button, color = p.text, fontWeight = FontWeight.Bold)
+            }
+        } else {
+            Text("›", color = p.muted, fontSize = 28.sp)
+        }
+    }
+}
+
+@Composable
+private fun CacheCard() {
+    val t = LocalTxt.current
+    val context = LocalContext.current
+    var size by remember { mutableStateOf(-1L) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        size = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.mambamusic.app.playback.AudioCache.sizeBytes(context) }.getOrDefault(0L)
+        }
+    }
+    val scope = rememberCoroutineScope()
+    val mb = if (size >= 0) " · %.0f MB".format(size / 1048576.0) else ""
+    ActionCard("💾 ${t.cacheTitle}$mb", t.cacheDesc, t.clearCache) {
+        scope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { com.mambamusic.app.playback.AudioCache.clear(context) }
+            }
+            size = 0
+        }
+    }
+}
+
+@Composable
+private fun EqDialog(onDismiss: () -> Unit) {
+    val p = LocalPalette.current
+    val t = LocalTxt.current
+    val s by Settings.state.collectAsState()
+    val eq = com.mambamusic.app.playback.Eq
+    var levels by remember { mutableStateOf(eq.levelsFrom(s).ifEmpty { eq.currentLevels() }) }
+
+    fun save(change: (com.mambamusic.app.data.AppSettings) -> com.mambamusic.app.data.AppSettings) {
+        Settings.update(change)
+        eq.apply(Settings.now)
+        if (Settings.now.eqPreset >= 0) levels = eq.currentLevels()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.surface,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("🎚️ ${t.equalizer}", color = p.text, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = s.eqEnabled,
+                    onCheckedChange = { v -> save { it.copy(eqEnabled = v) } },
+                    enabled = eq.available,
+                    colors = SwitchDefaults.colors(checkedTrackColor = p.accent, checkedThumbColor = Color(0xFF0A0A0A)),
+                )
+            }
+        },
+        text = {
+            if (!eq.available) {
+                Text(t.eqUnavailable, color = p.muted)
+            } else Column(Modifier.verticalScroll(rememberScrollState())) {
+                val names = listOf(t.custom) + eq.presets
+                names.chunked(3).forEachIndexed { row, chunk ->
+                    Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        chunk.forEachIndexed { j, name ->
+                            val index = row * 3 + j - 1 // -1 = personalizado
+                            Chip(name, s.eqPreset == index) { save { it.copy(eqPreset = index, eqEnabled = true) } }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                levels.forEachIndexed { i, level ->
+                    val f = eq.frequencies.getOrNull(i) ?: 0
+                    val label = if (f >= 1000) "${f / 1000} kHz" else "$f Hz"
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, color = p.muted, fontSize = 12.sp, modifier = Modifier.width(64.dp))
+                        Slider(
+                            value = level.toFloat(),
+                            onValueChange = { v ->
+                                levels = levels.toMutableList().also { it[i] = v.toInt() }
+                            },
+                            onValueChangeFinished = {
+                                save { it.copy(eqPreset = -1, eqEnabled = true, eqLevels = levels.joinToString(",")) }
+                            },
+                            valueRange = eq.minLevel.toFloat()..eq.maxLevel.toFloat(),
+                            colors = SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent, inactiveTrackColor = p.card),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text("%+d".format(level / 100), color = p.muted, fontSize = 12.sp, modifier = Modifier.width(32.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(t.ok, color = p.accent, fontWeight = FontWeight.Bold) } },
     )
 }

@@ -437,11 +437,14 @@ private fun SearchScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen:
     var searched by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
+    var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var typing by remember { mutableStateOf(false) }
 
     fun search() {
         val q = query.trim()
         if (q.isEmpty()) return
         focus.clearFocus()
+        typing = false
         results = null
         searched = q
         scope.launch {
@@ -451,6 +454,15 @@ private fun SearchScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen:
         }
     }
     LaunchedEffect(Unit) { if (searched.isNotEmpty() && results?.isEmpty() == true) { query = searched; search() } }
+
+    // Sugerencias de YouTube Music mientras escribes.
+    LaunchedEffect(query) {
+        if (!typing || query.isBlank()) { suggestions = emptyList(); return@LaunchedEffect }
+        delay(300)
+        suggestions = withContext(Dispatchers.IO) {
+            runCatching { com.mambamusic.app.data.InnerTube.suggestions(query) }.getOrDefault(emptyList())
+        }
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -471,7 +483,7 @@ private fun SearchScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen:
                 if (query.isEmpty()) Text(t.searchHint, color = Color(0xFF535353), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 BasicTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = { query = it; typing = true },
                     singleLine = true,
                     textStyle = TextStyle(color = Color(0xFF121212), fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
                     cursorBrush = SolidColor(Color(0xFF121212)),
@@ -487,7 +499,21 @@ private fun SearchScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen:
             }
         }
 
-        if (searched.isEmpty()) {
+        if (typing && suggestions.isNotEmpty()) {
+            LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
+                items(suggestions) { sug ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { query = sug; typing = false; suggestions = emptyList(); search() }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Search, null, tint = p.muted, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(16.dp))
+                        Text(sug, color = p.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        } else if (searched.isEmpty()) {
             // Explorar todo: las manadas como las tarjetas de géneros de Spotify.
             LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace)) {
                 item {
@@ -774,7 +800,9 @@ private fun MiniPlayer(conn: PlayerConnection, onOpen: () -> Unit) {
     val s = conn.current ?: return
     val favs by MusicRepo.favorites.collectAsState()
     val favorite = favs.any { it.id == s.id }
-    val bg = if (p.dark) lerp(p.accent, Color.Black, 0.72f) else lerp(p.accent, Color.White, 0.7f)
+    val settings by AppPrefs.state.collectAsState()
+    val art = rememberArtColor(s.thumb, p.accent, settings.artColors)
+    val bg = if (p.dark) lerp(art, Color.Black, 0.62f) else lerp(art, Color.White, 0.7f)
     val progress = if (conn.duration > 0) (conn.position.toFloat() / conn.duration).coerceIn(0f, 1f) else 0f
     Column(
         Modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(bg)
@@ -815,10 +843,13 @@ private fun FullPlayer(conn: PlayerConnection, onClose: () -> Unit) {
     val p = LocalPalette.current
     val t = LocalTxt.current
     val s = conn.current ?: return
+    val settings by AppPrefs.state.collectAsState()
     val favs by MusicRepo.favorites.collectAsState()
     val favorite = favs.any { it.id == s.id }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
+    var panel by rememberSaveable { mutableStateOf(0) } // 0 carátula, 1 letra, 2 cola
+    var menu by remember { mutableStateOf(false) }
 
     // La carátula "respira" mientras suena, como una mamba al acecho.
     val breathe = rememberInfiniteTransition(label = "respira")
@@ -828,11 +859,12 @@ private fun FullPlayer(conn: PlayerConnection, onClose: () -> Unit) {
         animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Reverse),
         label = "escala",
     )
-    val top = lerp(p.accent, if (p.dark) Color.Black else Color.White, if (p.dark) 0.55f else 0.5f)
+    val art = rememberArtColor(s.thumb, p.accent, settings.artColors)
+    val top = lerp(art, if (p.dark) Color.Black else Color.White, if (p.dark) 0.45f else 0.45f)
 
     Column(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(0f to top, 0.75f to p.bg))
+            .background(Brush.verticalGradient(0f to top, 0.8f to p.bg))
             .clickable(enabled = false) {}
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -848,15 +880,42 @@ private fun FullPlayer(conn: PlayerConnection, onClose: () -> Unit) {
                 Text(conn.source, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.size(48.dp))
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, null, tint = p.text) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    Text("🌙 ${t.sleepTimer}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    listOf(15, 30, 45, 60, 90).forEach { m ->
+                        DropdownMenuItem(text = { Text("$m ${t.minutes}") }, onClick = { conn.setSleep(m); menu = false })
+                    }
+                    DropdownMenuItem(text = { Text(t.endOfSong) }, onClick = { conn.setSleep(-1); menu = false })
+                    if (conn.sleepAt != 0L) {
+                        DropdownMenuItem(text = { Text(t.sleepOff) }, onClick = { conn.setSleep(0); menu = false })
+                    }
+                }
+            }
         }
-        Spacer(Modifier.weight(0.6f))
-        AsyncImage(
-            model = s.thumb, contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f).scale(scale).clip(RoundedCornerShape(8.dp)).background(p.card),
-        )
-        Spacer(Modifier.weight(0.6f))
+        if (conn.sleepAt != 0L) {
+            val left = if (conn.sleepAt > 0) "${((conn.sleepAt - System.currentTimeMillis()) / 60_000 + 1)} ${t.minutes}" else t.endOfSong.lowercase()
+            Text("🌙 ${t.sleepLeft} $left", color = p.text.copy(alpha = 0.85f), fontSize = 12.sp,
+                modifier = Modifier.padding(top = 2.dp))
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            when (panel) {
+                1 -> LyricsView(s, conn, art)
+                2 -> QueueView(conn)
+                else -> AsyncImage(
+                    model = s.thumb, contentDescription = null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).scale(scale).clip(RoundedCornerShape(8.dp)).background(p.card),
+                )
+            }
+        }
+
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (panel != 0) {
+                Thumb(s.thumb, 48.dp, 4.dp)
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(s.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = p.text, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
@@ -876,7 +935,7 @@ private fun FullPlayer(conn: PlayerConnection, onClose: () -> Unit) {
             colors = SliderDefaults.colors(
                 thumbColor = p.text, activeTrackColor = p.text, inactiveTrackColor = p.text.copy(alpha = 0.25f),
             ),
-            modifier = Modifier.padding(top = 12.dp),
+            modifier = Modifier.padding(top = 6.dp),
         )
         Row(Modifier.fillMaxWidth()) {
             Text(formatDuration(conn.position / 1000).ifEmpty { "0:00" }, color = p.muted, fontSize = 12.sp)
@@ -884,7 +943,7 @@ private fun FullPlayer(conn: PlayerConnection, onClose: () -> Unit) {
             Text(formatDuration(conn.duration / 1000), color = p.muted, fontSize = 12.sp)
         }
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -916,7 +975,94 @@ private fun FullPlayer(conn: PlayerConnection, onClose: () -> Unit) {
                 )
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            PanelTab("📝 ${t.lyrics}", panel == 1) { panel = if (panel == 1) 0 else 1 }
+            PanelTab("🐾 ${t.queue}", panel == 2) { panel = if (panel == 2) 0 else 2 }
+        }
+    }
+}
+
+@Composable
+private fun PanelTab(text: String, selected: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        Modifier.clip(CircleShape).background(if (selected) p.text.copy(alpha = 0.18f) else Color.Transparent)
+            .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 8.dp),
+    ) { Text(text, color = p.text, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, fontSize = 14.sp) }
+}
+
+@Composable
+private fun LyricsView(song: Song, conn: PlayerConnection, art: Color) {
+    val p = LocalPalette.current
+    val t = LocalTxt.current
+    var lines by remember(song.id) { mutableStateOf<List<com.mambamusic.app.data.LyricLine>?>(null) }
+    LaunchedEffect(song.id) {
+        lines = withContext(Dispatchers.IO) { runCatching { com.mambamusic.app.data.Lyrics.get(song) }.getOrDefault(emptyList()) }
+    }
+    val list = lines
+    when {
+        list == null -> CircularProgressIndicator(color = p.text)
+        list.isEmpty() -> Text(t.noLyrics, color = p.muted, textAlign = TextAlign.Center)
+        else -> {
+            val synced = list.first().timeMs >= 0
+            val current = if (synced) list.indexOfLast { it.timeMs <= conn.position + 300 }.coerceAtLeast(0) else -1
+            val state = androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(current) {
+                if (current >= 0) state.animateScrollToItem((current - 2).coerceAtLeast(0))
+            }
+            LazyColumn(
+                state = state,
+                modifier = Modifier.fillMaxSize().padding(vertical = 12.dp).clip(RoundedCornerShape(12.dp))
+                    .background(lerp(art, Color.Black, 0.35f).copy(alpha = 0.55f)).padding(horizontal = 18.dp),
+                contentPadding = PaddingValues(vertical = 24.dp),
+            ) {
+                itemsIndexed(list) { i, line ->
+                    val active = i == current
+                    val passed = synced && i < current
+                    Text(
+                        line.text.ifBlank { "♪" },
+                        color = when {
+                            !synced -> Color.White
+                            active -> Color.White
+                            passed -> Color.White.copy(alpha = 0.55f)
+                            else -> Color.Black.copy(alpha = 0.55f)
+                        },
+                        fontSize = if (active) 24.sp else 21.sp,
+                        fontWeight = FontWeight.Black,
+                        lineHeight = 28.sp,
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable(enabled = synced) { conn.seekTo(line.timeMs) }
+                            .padding(vertical = 7.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueView(conn: PlayerConnection) {
+    val p = LocalPalette.current
+    val queue = conn.queue
+    val state = androidx.compose.foundation.lazy.rememberLazyListState(conn.queueIndex.coerceAtLeast(0))
+    LazyColumn(state = state, modifier = Modifier.fillMaxSize().padding(vertical = 12.dp)) {
+        itemsIndexed(queue) { i, s ->
+            val now = i == conn.queueIndex
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                    .background(if (now) p.text.copy(alpha = 0.12f) else Color.Transparent)
+                    .clickable { conn.playAt(i) }.padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Thumb(s.thumb, 44.dp, 4.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(s.title, color = if (now) p.accent else p.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.SemiBold)
+                    Text(s.artist, color = p.muted, fontSize = 13.sp, maxLines = 1)
+                }
+                if (now) Text("🐍", fontSize = 18.sp)
+            }
+        }
     }
 }
 

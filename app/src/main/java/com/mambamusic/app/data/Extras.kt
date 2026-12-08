@@ -16,6 +16,7 @@ object Extras {
      */
     fun loudnessDb(videoId: String): Double? {
         loudness[videoId]?.let { return it }
+        MusicRepo.knownLoudness(videoId)?.let { loudness[videoId] = it; return it }
         return try {
             val req = Request.Builder()
                 .url("https://www.youtube.com/watch?v=$videoId&hl=en")

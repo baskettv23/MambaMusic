@@ -58,6 +58,27 @@ data class Txt(
     val later: String,
     val autoTip: String,
     val songError: String,
+    val lyrics: String = "Letra",
+    val noLyrics: String = "No encontramos la letra de esta canción 🦜",
+    val sleepTimer: String = "Temporizador para dormir",
+    val sleepOff: String = "Apagar temporizador",
+    val endOfSong: String = "Al terminar la canción",
+    val minutes: String = "min",
+    val sleepLeft: String = "La música se apaga en",
+    val autoRadio: String = "Radio automática",
+    val autoRadioDesc: String = "Cuando se acaba la cola, sigue con canciones parecidas de YouTube Music",
+    val artColors: String = "Colores de la carátula",
+    val artColorsDesc: String = "El reproductor toma los colores de la portada que está sonando",
+    val equalizer: String = "Ecualizador",
+    val eqDesc: String = "Ajusta graves, medios y agudos",
+    val eqUnavailable: String = "Toca una canción primero para activar el ecualizador",
+    val custom: String = "Personalizado",
+    val cacheTitle: String = "Canciones guardadas",
+    val cacheDesc: String = "Lo que escuchas se guarda (hasta 1 GB) para que vuelva a sonar al instante y sin internet",
+    val clearCache: String = "Borrar",
+    val source: String = "Fuente de la música",
+    val sourceDesc: String = "YouTube Music por InnerTube (cliente ANDROID_VR, como VIVI Music). Si falla, entra NewPipe de respaldo.",
+    val queue: String = "En cola",
 )
 
 val Espanol = Txt(
@@ -117,7 +138,7 @@ val Espanol = Txt(
     songError = "No se pudo tocar esta canción 🐍",
 )
 
-val English = Txt(
+private val EnglishBase = Txt(
     home = "Home",
     search = "Search",
     library = "Your den",
@@ -172,6 +193,30 @@ val English = Txt(
     later = "Later",
     autoTip = "On Android Auto: turn on \"Unknown sources\" in Android Auto's developer settings.",
     songError = "Couldn't play this song 🐍",
+)
+
+val English = EnglishBase.copy(
+    lyrics = "Lyrics",
+    noLyrics = "Couldn't find lyrics for this song 🦜",
+    sleepTimer = "Sleep timer",
+    sleepOff = "Turn off timer",
+    endOfSong = "End of song",
+    minutes = "min",
+    sleepLeft = "Music stops in",
+    autoRadio = "Autoplay radio",
+    autoRadioDesc = "When the queue ends, keeps going with similar songs from YouTube Music",
+    artColors = "Artwork colors",
+    artColorsDesc = "The player takes the colors of the cover that's playing",
+    equalizer = "Equalizer",
+    eqDesc = "Adjust bass, mids and treble",
+    eqUnavailable = "Play a song first to turn on the equalizer",
+    custom = "Custom",
+    cacheTitle = "Saved songs",
+    cacheDesc = "What you listen to is saved (up to 1 GB) so it plays instantly and offline",
+    clearCache = "Clear",
+    source = "Music source",
+    sourceDesc = "YouTube Music via InnerTube (ANDROID_VR client, like VIVI Music). NewPipe steps in if it fails.",
+    queue = "Up next",
 )
 
 val LocalTxt = staticCompositionLocalOf { Espanol }

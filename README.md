@@ -21,6 +21,10 @@ Reproductor de música para Android con todo el catálogo de YouTube Music: sin 
 - 🎨 **Estilo Spotify** con tema oscuro o claro y el color de acento que quieras (8 colores o el tuyo).
 - ⚙️ **Ajustes**: idioma (español / inglés), **volumen parejo** (baja las canciones que YouTube mide más altas), **saltar las partes sin música** (intros habladas, marcadas por SponsorBlock).
 - 🔄 **Actualizaciones** desde la app: busca la versión nueva en los Releases de este repo, la baja y la instala. También avisa al abrir.
+- 🎤 **Letras sincronizadas** (LRCLIB): la línea que suena se ilumina y puedes tocar una línea para brincar ahí.
+- 📻 **Radio automática**: cuando se acaba la cola sigue con canciones parecidas de YouTube Music.
+- 🎨 **Colores de la carátula** en el reproductor, 🎚️ **ecualizador**, 🌙 **temporizador para dormir**, 🐾 **cola** y **sugerencias** mientras buscas.
+- 💾 Lo que escuchas se guarda (hasta 1 GB) para que vuelva a sonar al instante y sin internet.
 - 🚗 **Android Auto**: navega Selva, Guarida, Huellas y Manadas desde la pantalla del carro, busca con el teclado o con la voz ("Ok Google, pon Bad Bunny en MambaMusic") y guarda canciones con el botón ❤.
 
 ## Descargar
@@ -42,7 +46,7 @@ Como la app no viene de la Play Store, Android Auto la esconde hasta que lo perm
 
 - Kotlin + Jetpack Compose (pantalla).
 - **Media3 / ExoPlayer** con un `MediaLibraryService` (lo que usa Android Auto).
-- **NewPipeExtractor** para buscar y sacar el audio de YouTube Music directo desde el teléfono, sin servidor.
+- **De dónde sale la música:** YouTube Music por **InnerTube** con el cliente `ANDROID_VR` (la misma técnica que usa [VIVI Music](https://github.com/vivizzz007/vivi-music): direcciones directas, carga rápida y trae el volumen medido). Si falla, **NewPipeExtractor** entra de respaldo. Todo desde el teléfono, sin servidor.
 - El audio se baja por pedazos de 1 MB (como NewPipe) para que no se trabe.
 
 ```

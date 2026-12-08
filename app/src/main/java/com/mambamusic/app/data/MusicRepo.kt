@@ -21,7 +21,16 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /** Dirección de audio lista para reproducir. */
-data class ResolvedStream(val url: String, val contentLength: Long, val createdAt: Long)
+data class ResolvedStream(
+    val url: String,
+    val contentLength: Long,
+    val createdAt: Long,
+    /** true = cliente ANDROID_VR (GET normal con su User-Agent); false = NewPipe (POST + range). */
+    val direct: Boolean = false,
+    val userAgent: String? = null,
+    val loudnessDb: Double? = null,
+    val source: String = "NewPipe",
+)
 
 /**
  * Todo lo de la música: buscar, manadas (géneros), sacar el audio,
@@ -101,17 +110,40 @@ object MusicRepo {
 
     // ---------- Audio ----------
 
-    /** Saca la dirección del audio de una canción. Llamar fuera del hilo principal. */
-    fun resolveStream(videoId: String, forceRefresh: Boolean = false): ResolvedStream {
+    /**
+     * Saca la dirección del audio de una canción. Llamar fuera del hilo principal.
+     * Primero prueba InnerTube con el cliente ANDROID_VR (como VIVI Music) y si falla usa NewPipe.
+     */
+    fun resolveStream(videoId: String, forceRefresh: Boolean = false, avoidDirect: Boolean = false): ResolvedStream {
         if (!forceRefresh) {
             streamCache[videoId]?.let {
                 if (System.currentTimeMillis() - it.createdAt < 3 * 60 * 60_000) return it
             }
         }
+        val vr = if (avoidDirect) null else runCatching { InnerTube.playerVr(videoId) }.getOrNull()
+        val resolved = if (vr != null) {
+            ResolvedStream(
+                url = vr.url,
+                contentLength = vr.contentLength,
+                createdAt = System.currentTimeMillis(),
+                direct = true,
+                userAgent = vr.userAgent,
+                loudnessDb = vr.loudnessDb,
+                source = "YouTube Music (VR)",
+            )
+        } else {
+            resolveWithNewPipe(videoId)
+        }
+        streamCache[videoId] = resolved
+        return resolved
+    }
+
+    private fun resolveWithNewPipe(videoId: String): ResolvedStream {
         val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
-        val best = info.audioStreams
+        val audio = info.audioStreams
             .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }
-            .maxByOrNull { if (it.averageBitrate > 0) it.averageBitrate else it.bitrate }
+        val best = InnerTube.AUDIO_ITAGS.firstNotNullOfOrNull { itag -> audio.firstOrNull { it.itag == itag } }
+            ?: audio.maxByOrNull { if (it.averageBitrate > 0) it.averageBitrate else it.bitrate }
             ?: throw IOException("No se encontró audio para esta canción")
 
         if (!songCache.containsKey(videoId)) {
@@ -123,13 +155,22 @@ object MusicRepo {
                 durationSec = info.duration,
             )
         }
-        val resolved = ResolvedStream(
+        return ResolvedStream(
             url = best.content,
             contentLength = best.itagItem?.contentLength ?: -1L,
             createdAt = System.currentTimeMillis(),
+            source = "NewPipe",
         )
-        streamCache[videoId] = resolved
-        return resolved
+    }
+
+    /** Volumen medido por YouTube, si ya lo tenemos. */
+    fun knownLoudness(videoId: String): Double? = streamCache[videoId]?.loudnessDb
+
+    /** Radio: canciones parecidas a esta. */
+    fun radio(videoId: String): List<Song> {
+        val songs = InnerTube.radio(videoId).filter { it.id != videoId }
+        songs.forEach { songCache[it.id] = it }
+        return songs
     }
 
     fun forgetStream(videoId: String) {

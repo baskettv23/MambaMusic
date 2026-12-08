@@ -10,6 +10,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import android.os.Bundle
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -35,8 +36,26 @@ class PlayerConnection {
     var repeatMode by mutableStateOf(Player.REPEAT_MODE_OFF)
         private set
     var failed by mutableStateOf(false)
+    var queue by mutableStateOf<List<Song>>(emptyList())
+        private set
+    var queueIndex by mutableStateOf(0)
+        private set
     /** De dónde salió la lista que suena (manada, búsqueda, guarida…). */
     var source by mutableStateOf("MambaMusic")
+
+    /** Hora (ms) en que se apaga la música; -1 = al terminar la canción; 0 = sin temporizador. */
+    var sleepAt by mutableLongStateOf(0L)
+        private set
+
+    fun setSleep(minutes: Int) {
+        val c = controller ?: return
+        c.sendCustomCommand(PlaybackService.SLEEP_COMMAND, Bundle().apply { putInt("min", minutes) })
+        sleepAt = when {
+            minutes > 0 -> System.currentTimeMillis() + minutes * 60_000L
+            minutes == -1 -> -1L
+            else -> 0L
+        }
+    }
 
     private var future: ListenableFuture<MediaController>? = null
 
@@ -69,6 +88,7 @@ class PlayerConnection {
     }
 
     fun tick() {
+        if (sleepAt > 0 && System.currentTimeMillis() > sleepAt) sleepAt = 0
         controller?.let {
             position = it.currentPosition.coerceAtLeast(0)
             val d = it.duration
@@ -83,6 +103,10 @@ class PlayerConnection {
         isBuffering = p.playbackState == Player.STATE_BUFFERING
         shuffle = p.shuffleModeEnabled
         repeatMode = p.repeatMode
+        val count = p.mediaItemCount
+        val newQueue = (0 until minOf(count, 300)).map { Song.fromMediaItem(p.getMediaItemAt(it)) }
+        if (newQueue.map { it.id } != queue.map { it.id }) queue = newQueue
+        queueIndex = p.currentMediaItemIndex
         if (current?.id != before && p.playbackState != Player.STATE_IDLE) failed = false
         tick()
     }
@@ -109,6 +133,12 @@ class PlayerConnection {
             if (c.playbackState == Player.STATE_IDLE) c.prepare()
             c.play()
         }
+    }
+
+    fun playAt(index: Int) {
+        val c = controller ?: return
+        c.seekToDefaultPosition(index)
+        c.play()
     }
 
     fun next() = controller?.seekToNext()

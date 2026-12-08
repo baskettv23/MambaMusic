@@ -10,6 +10,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
@@ -80,6 +81,11 @@ class PlaybackService : MediaLibraryService() {
         player.volume = 1f
         executor.execute {
             val settings = Settings.now
+            // Espera un momento a que el audio se resuelva (InnerTube trae el volumen medido).
+            var waited = 0
+            while (MusicRepo.knownLoudness(id) == null && waited < 4000) {
+                Thread.sleep(250); waited += 250
+            }
             val volume = if (settings.normalize) Extras.volumeFor(Extras.loudnessDb(id)) else 1f
             val segs = Extras.noMusicSegments(id)
             main.post {
@@ -97,7 +103,14 @@ class PlaybackService : MediaLibraryService() {
         MusicRepo.init(this)
 
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(YtDataSource.Factory(MusicRepo.http)))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(
+                    CacheDataSource.Factory()
+                        .setCache(AudioCache.get(this))
+                        .setUpstreamDataSourceFactory(YtDataSource.Factory(MusicRepo.http))
+                        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                )
+            )
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -114,6 +127,15 @@ class PlaybackService : MediaLibraryService() {
                 mediaItem?.let { MusicRepo.addRecent(Song.fromMediaItem(it)) }
                 refreshButtons()
                 loadExtras()
+                maybeAddRadio()
+                if (sleepAtEndOfSong && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    sleepAtEndOfSong = false
+                    player.pause()
+                }
+            }
+
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                Eq.attach(audioSessionId, Settings.now)
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -137,6 +159,7 @@ class PlaybackService : MediaLibraryService() {
             .build()
         refreshButtons()
         main.post(skipper)
+        Eq.attach(player.audioSessionId, Settings.now)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession = session
@@ -147,10 +170,50 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         main.removeCallbacks(skipper)
+        main.removeCallbacks(sleepRunnable)
+        Eq.release()
         session.release()
         player.release()
         executor.shutdown()
         super.onDestroy()
+    }
+
+    // ---------- Radio automática (como VIVI Music) ----------
+
+    private var radioFor: String? = null
+
+    private fun maybeAddRadio() {
+        if (!Settings.now.autoRadio) return
+        val count = player.mediaItemCount
+        if (count == 0 || player.currentMediaItemIndex < count - 2) return
+        val seed = player.currentMediaItem?.mediaId ?: return
+        if (seed == radioFor) return
+        radioFor = seed
+        executor.execute {
+            val songs = runCatching { MusicRepo.radio(seed) }.getOrDefault(emptyList())
+            main.post {
+                val inQueue = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
+                val fresh = songs.filter { it.id !in inQueue }.take(25)
+                if (fresh.isNotEmpty()) {
+                    fresh.forEach { parentOf[it.id] = fresh }
+                    player.addMediaItems(fresh.map { it.toMediaItem() })
+                }
+            }
+        }
+    }
+
+    // ---------- Temporizador para dormir ----------
+
+    private var sleepAtEndOfSong = false
+    private val sleepRunnable = Runnable { player.pause() }
+
+    private fun setSleep(minutes: Int) {
+        main.removeCallbacks(sleepRunnable)
+        sleepAtEndOfSong = false
+        when {
+            minutes > 0 -> main.postDelayed(sleepRunnable, minutes * 60_000L)
+            minutes == -1 -> sleepAtEndOfSong = true
+        }
     }
 
     // ---------- Botón de favorito (también sale en Android Auto) ----------
@@ -179,6 +242,7 @@ class PlaybackService : MediaLibraryService() {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
                 .buildUpon()
                 .add(FAV_COMMAND)
+                .add(SLEEP_COMMAND)
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
@@ -194,6 +258,10 @@ class PlaybackService : MediaLibraryService() {
             if (customCommand.customAction == FAV_COMMAND.customAction) {
                 player.currentMediaItem?.let { MusicRepo.toggleFavorite(Song.fromMediaItem(it)) }
                 refreshButtons()
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            if (customCommand.customAction == SLEEP_COMMAND.customAction) {
+                setSleep(args.getInt("min", 0))
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
             return super.onCustomCommand(session, controller, customCommand, args)
@@ -398,5 +466,6 @@ class PlaybackService : MediaLibraryService() {
         private const val MANADAS = "manadas"
         private const val MANADA_PREFIX = "manada:"
         val FAV_COMMAND = SessionCommand("mamba.FAV", Bundle.EMPTY)
+        val SLEEP_COMMAND = SessionCommand("mamba.SLEEP", Bundle.EMPTY)
     }
 }
