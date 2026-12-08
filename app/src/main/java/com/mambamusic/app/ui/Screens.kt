@@ -87,6 +87,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -920,7 +922,11 @@ private fun MiniPlayer(conn: PlayerConnection, onOpen: () -> Unit) {
 
 @Composable
 private fun FullPlayer(conn: PlayerConnection, onClose: () -> Unit) {
-    val p = LocalPalette.current
+    // El reproductor siempre va oscuro y con letras blancas para que resalten los colores.
+    val p = LocalPalette.current.copy(
+        dark = true, text = Color.White, muted = Color.White.copy(alpha = 0.72f),
+        bg = Color(0xFF0B0B0F), card = Color(0xFF2A2A30), surface = Color(0xFF16161C),
+    )
     val t = LocalTxt.current
     val s = conn.current ?: return
     val settings by AppPrefs.state.collectAsState()
@@ -940,11 +946,18 @@ private fun FullPlayer(conn: PlayerConnection, onClose: () -> Unit) {
         label = "escala",
     )
     val art = rememberArtColor(s.thumb, p.accent, settings.artColors)
-    val top = lerp(art, if (p.dark) Color.Black else Color.White, if (p.dark) 0.45f else 0.45f)
+    val colors = rememberArtColors(s.thumb, p.accent, settings.artColors)
+    val glow by breathe.animateFloat(
+        initialValue = 0.35f,
+        targetValue = if (conn.isPlaying) 0.9f else 0.35f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "brillo",
+    )
 
+    androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides p) {
+    AnimatedColorBackground(colors, conn.isPlaying, p.bg) {
     Column(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(0f to top, 0.8f to p.bg))
             .clickable(enabled = false) {}
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -984,10 +997,20 @@ private fun FullPlayer(conn: PlayerConnection, onClose: () -> Unit) {
             when (panel) {
                 1 -> LyricsView(s, conn, art)
                 2 -> QueueView(conn)
-                else -> AsyncImage(
-                    model = s.thumb, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).scale(scale).clip(RoundedCornerShape(8.dp)).background(p.card),
-                )
+                else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    AsyncImage(
+                        model = s.thumb, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.weight(1f, fill = false).aspectRatio(1f).scale(scale)
+                            .shadow(32.dp, RoundedCornerShape(14.dp), ambientColor = colors[0].copy(alpha = glow), spotColor = colors[1 % colors.size].copy(alpha = glow))
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(2.dp, Brush.linearGradient(colors), RoundedCornerShape(14.dp))
+                            .background(p.card),
+                    )
+                    ColorEqualizer(
+                        colors, conn.isPlaying,
+                        Modifier.fillMaxWidth().height(64.dp).padding(top = 14.dp),
+                    )
+                }
             }
         }
 
@@ -1008,15 +1031,12 @@ private fun FullPlayer(conn: PlayerConnection, onClose: () -> Unit) {
         }
 
         val duration = conn.duration.coerceAtLeast(1)
-        Slider(
-            value = if (dragging) dragValue else (conn.position.toFloat() / duration).coerceIn(0f, 1f),
-            onValueChange = { dragging = true; dragValue = it },
-            onValueChangeFinished = { conn.seekTo((dragValue * duration).toLong()); dragging = false },
-            colors = SliderDefaults.colors(
-                thumbColor = p.text, activeTrackColor = p.text, inactiveTrackColor = p.text.copy(alpha = 0.25f),
-            ),
-            modifier = Modifier.padding(top = 6.dp),
-        )
+        GradientSeekBar(
+            progress = conn.position.toFloat() / duration,
+            colors = colors,
+            track = Color.White.copy(alpha = 0.18f),
+            modifier = Modifier.fillMaxWidth().height(28.dp).padding(top = 6.dp),
+        ) { f -> conn.seekTo((f * duration).toLong()) }
         Row(Modifier.fillMaxWidth()) {
             Text(formatDuration(conn.position / 1000).ifEmpty { "0:00" }, color = p.muted, fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
@@ -1034,14 +1054,17 @@ private fun FullPlayer(conn: PlayerConnection, onClose: () -> Unit) {
                 Icon(Icons.Filled.SkipPrevious, null, tint = p.text, modifier = Modifier.size(42.dp))
             }
             Box(
-                Modifier.size(68.dp).clip(CircleShape).background(p.text).clickable { conn.toggle() },
+                Modifier.size(72.dp).scale(if (conn.isPlaying) 0.96f + glow * 0.06f else 1f)
+                    .shadow(20.dp, CircleShape, ambientColor = colors[0], spotColor = colors[0])
+                    .clip(CircleShape).background(Brush.linearGradient(colors.take(3)))
+                    .clickable { conn.toggle() },
                 contentAlignment = Alignment.Center,
             ) {
                 if (conn.isBuffering) {
-                    CircularProgressIndicator(color = p.bg, strokeWidth = 3.dp, modifier = Modifier.size(30.dp))
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(30.dp))
                 } else {
                     Icon(if (conn.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, null,
-                        tint = p.bg, modifier = Modifier.size(38.dp))
+                        tint = Color.White, modifier = Modifier.size(40.dp))
                 }
             }
             IconButton(onClick = { conn.next() }, modifier = Modifier.size(56.dp)) {
@@ -1059,6 +1082,8 @@ private fun FullPlayer(conn: PlayerConnection, onClose: () -> Unit) {
             PanelTab("📝 ${t.lyrics}", panel == 1) { panel = if (panel == 1) 0 else 1 }
             PanelTab("🐾 ${t.queue}", panel == 2) { panel = if (panel == 2) 0 else 2 }
         }
+    }
+    }
     }
 }
 
