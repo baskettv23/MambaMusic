@@ -1,0 +1,54 @@
+<div align="center">
+
+<img src="docs/logo.png" width="120" alt="Logo de MambaMusic" />
+
+# MambaMusic 🐍🎵
+
+**Tu música, con instinto salvaje.**
+
+Reproductor de música para Android con todo el catálogo de YouTube Music: sin anuncios, sin cuenta y **compatible con Android Auto**.
+
+</div>
+
+## Qué tiene
+
+- 🌴 **Selva** — inicio con tus huellas recientes y las manadas.
+- 🦁 **Manadas** — cada género tiene su animal: 🐍 Reggaetón, 🐸 Salsa boricua, 🐯 Trap latino, 🦁 Rock, 🐺 Metal, 🦅 Pop, 🦍 Hip-hop, 🐆 R&B, 🐂 Regional mexicano, 🦩 Bachata, 🦈 Electrónica, 🐬 Chill, 🦉 Lo-fi, 🐎 Country, 🕊️ Cristiana, 🐘 Clásicos.
+- 🔎 **Cazar** — busca cualquier canción o artista en YouTube Music.
+- 🐍 **Guarida** — tus favoritos (❤) y tus huellas (lo último que escuchaste).
+- 🎧 Sigue sonando con la pantalla apagada, con controles en la notificación, la pantalla de bloqueo y los audífonos.
+- 🔀 Al azar, repetir, "tocar después" y lista completa.
+- 🚗 **Android Auto**: navega Selva, Guarida, Huellas y Manadas desde la pantalla del carro, busca con el teclado o con la voz ("Ok Google, pon Bad Bunny en MambaMusic") y guarda canciones con el botón ❤.
+
+## Descargar
+
+Cada cambio en `main` compila el APK solo con GitHub Actions. Bájalo de la sección **[Releases](../../releases/latest)** (`MambaMusic.apk`).
+
+## Activar MambaMusic en Android Auto
+
+Como la app no viene de la Play Store, Android Auto la esconde hasta que lo permitas (una sola vez):
+
+1. En el teléfono abre **Ajustes → Android Auto** (o la app Android Auto).
+2. Baja hasta **Versión** y tócala **10 veces** hasta que diga que los ajustes de desarrollador están activos.
+3. Menú de los tres puntos **⋮ → Ajustes de desarrollador**.
+4. Activa **Fuentes desconocidas** (Unknown sources).
+5. Vuelve a **Ajustes → Personalizar el menú de aplicaciones** y asegúrate de que **MambaMusic** esté marcada.
+6. Conecta el carro: MambaMusic aparece con las demás apps de música.
+
+## Cómo está hecha
+
+- Kotlin + Jetpack Compose (pantalla).
+- **Media3 / ExoPlayer** con un `MediaLibraryService` (lo que usa Android Auto).
+- **NewPipeExtractor** para buscar y sacar el audio de YouTube Music directo desde el teléfono, sin servidor.
+- El audio se baja por pedazos de 1 MB (como NewPipe) para que no se trabe.
+
+```
+app/src/main/java/com/mambamusic/app/
+├─ data/       MusicRepo (búsqueda, audio, guarida), Manadas, Song
+├─ playback/   PlaybackService (Android Auto + notificación), YtDataSource
+└─ ui/         MainActivity, pantallas, tema y conexión con el reproductor
+```
+
+Para compilar en tu PC: JDK 17 + Android SDK, y `./gradlew assembleRelease`.
+
+Inspirada en [Musike](https://github.com/Ernani1234/musike).

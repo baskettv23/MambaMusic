@@ -1,0 +1,354 @@
+package com.mambamusic.app.playback
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.CommandButton
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaConstants
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.LibraryParams
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.ListeningExecutorService
+import com.google.common.util.concurrent.MoreExecutors
+import com.mambamusic.app.data.Manadas
+import com.mambamusic.app.data.MusicRepo
+import com.mambamusic.app.data.Song
+import com.mambamusic.app.ui.MainActivity
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+
+/**
+ * El corazón de MambaMusic: reproduce la música en segundo plano y le enseña
+ * la biblioteca a Android Auto (Selva, Guarida, Manadas y búsqueda por voz).
+ */
+class PlaybackService : MediaLibraryService() {
+
+    private lateinit var player: ExoPlayer
+    private lateinit var session: MediaLibrarySession
+    private val executor: ListeningExecutorService =
+        MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(4))
+
+    /** Lista de donde salió cada canción, para que Android Auto toque la lista completa. */
+    private val parentOf = ConcurrentHashMap<String, List<Song>>()
+    private val searchResults = ConcurrentHashMap<String, List<Song>>()
+
+    override fun onCreate() {
+        super.onCreate()
+        MusicRepo.init(this)
+
+        player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(YtDataSource.Factory(MusicRepo.http)))
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                mediaItem?.let { MusicRepo.addRecent(Song.fromMediaItem(it)) }
+                refreshButtons()
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                // Si una canción falla, sigue con la próxima.
+                if (player.hasNextMediaItem()) {
+                    player.seekToNextMediaItem()
+                    player.prepare()
+                    player.play()
+                }
+            }
+        })
+
+        val openApp = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        session = MediaLibrarySession.Builder(this, player, LibraryCallback())
+            .setSessionActivity(openApp)
+            .build()
+        refreshButtons()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession = session
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+    }
+
+    override fun onDestroy() {
+        session.release()
+        player.release()
+        executor.shutdown()
+        super.onDestroy()
+    }
+
+    // ---------- Botón de favorito (también sale en Android Auto) ----------
+
+    private fun refreshButtons() {
+        if (!::session.isInitialized) return
+        val id = player.currentMediaItem?.mediaId
+        val fav = id != null && MusicRepo.isFavorite(id)
+        val button = CommandButton.Builder(
+            if (fav) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED
+        )
+            .setDisplayName(if (fav) "Quitar de la guarida" else "Guardar en la guarida")
+            .setSessionCommand(FAV_COMMAND)
+            .build()
+        session.setMediaButtonPreferences(ImmutableList.of(button))
+    }
+
+    // ---------- Biblioteca para Android Auto ----------
+
+    private inner class LibraryCallback : MediaLibrarySession.Callback {
+
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+                .buildUpon()
+                .add(FAV_COMMAND)
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(commands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction == FAV_COMMAND.customAction) {
+                player.currentMediaItem?.let { MusicRepo.toggleFavorite(Song.fromMediaItem(it)) }
+                refreshButtons()
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            return super.onCustomCommand(session, controller, customCommand, args)
+        }
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val extras = Bundle().apply {
+                putInt(
+                    MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE,
+                    MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
+                )
+                putInt(
+                    MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE,
+                    MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
+                )
+            }
+            val root = folder(ROOT, "MambaMusic", null)
+            val rootParams = LibraryParams.Builder().setExtras(extras).build()
+            return Futures.immediateFuture(LibraryResult.ofItem(root, rootParams))
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val song = MusicRepo.cachedSong(mediaId)
+                ?: return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
+            return Futures.immediateFuture(LibraryResult.ofItem(song.toMediaItem(), null))
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            return when {
+                parentId == ROOT -> ok(
+                    listOf(
+                        folder(SELVA, "🌴 Selva", "Lo más sonado"),
+                        folder(GUARIDA, "🐍 Tu guarida", "Favoritos"),
+                        folder(HUELLAS, "🐾 Huellas", "Escuchado recientemente"),
+                        folder(MANADAS, "🦁 Manadas", "Géneros con su animal"),
+                    )
+                )
+                parentId == GUARIDA -> ok(songs(MusicRepo.favorites.value))
+                parentId == HUELLAS -> ok(songs(MusicRepo.recents.value))
+                parentId == MANADAS -> ok(
+                    Manadas.all.map {
+                        folder("$MANADA_PREFIX${it.key}", "${it.emoji} ${it.genre}", it.animal)
+                    }
+                )
+                parentId == SELVA -> async { songs(MusicRepo.search("top hits latino 2026")) }
+                parentId.startsWith(MANADA_PREFIX) ->
+                    async { songs(MusicRepo.manada(parentId.removePrefix(MANADA_PREFIX))) }
+                else -> Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
+            }
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> {
+            executor.execute {
+                val results = runCatching { MusicRepo.search(query) }.getOrDefault(emptyList())
+                searchResults[query] = results
+                results.forEach { parentOf[it.id] = results }
+                session.notifySearchResultChanged(browser, query, results.size, params)
+            }
+            return Futures.immediateFuture(LibraryResult.ofVoid())
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            searchResults[query]?.let { return ok(songs(it)) }
+            return async {
+                val results = MusicRepo.search(query)
+                results.forEach { parentOf[it.id] = results }
+                songs(results)
+            }
+        }
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> =
+            executor.submit<MutableList<MediaItem>> { resolveItems(mediaItems).toMutableList() }
+
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
+            executor.submit<MediaSession.MediaItemsWithStartPosition> {
+                val resolved = resolveItems(mediaItems)
+                // Android Auto manda una sola canción: se toca la lista entera desde ahí.
+                if (resolved.size == 1) {
+                    val id = resolved[0].mediaId
+                    val list = parentOf[id]
+                    if (list != null && list.size > 1) {
+                        val index = list.indexOfFirst { it.id == id }.coerceAtLeast(0)
+                        return@submit MediaSession.MediaItemsWithStartPosition(
+                            list.map { it.toMediaItem() }, index, startPositionMs,
+                        )
+                    }
+                }
+                MediaSession.MediaItemsWithStartPosition(resolved, startIndex, startPositionMs)
+            }
+
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val recents = MusicRepo.recents.value
+            return Futures.immediateFuture(
+                MediaSession.MediaItemsWithStartPosition(
+                    recents.map { it.toMediaItem() }, 0, C.TIME_UNSET,
+                )
+            )
+        }
+    }
+
+    /** Completa las canciones que llegan de otros controles (Android Auto, voz…). */
+    private fun resolveItems(items: List<MediaItem>): List<MediaItem> {
+        val out = mutableListOf<MediaItem>()
+        for (item in items) {
+            val voiceQuery = item.requestMetadata.searchQuery
+            if (item.mediaId.isBlank() && !voiceQuery.isNullOrBlank()) {
+                // "Ok Google, pon Bad Bunny en MambaMusic"
+                val results = runCatching { MusicRepo.search(voiceQuery) }.getOrDefault(emptyList())
+                results.forEach { parentOf[it.id] = results }
+                out += results.map { it.toMediaItem() }
+                continue
+            }
+            if (item.mediaId.isBlank()) continue
+            val song = MusicRepo.cachedSong(item.mediaId)
+            out += when {
+                song != null -> song.toMediaItem()
+                item.mediaMetadata.title != null -> item.buildUpon()
+                    .setUri(Uri.parse("mamba://yt/${item.mediaId}"))
+                    .build()
+                else -> Song(item.mediaId, "", "", "").toMediaItem()
+            }
+        }
+        return out
+    }
+
+    private fun songs(list: List<Song>): List<MediaItem> {
+        list.forEach { if (!parentOf.containsKey(it.id)) parentOf[it.id] = list }
+        return list.map { it.toMediaItem() }
+    }
+
+    private fun ok(items: List<MediaItem>): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+        Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), null))
+
+    private fun async(block: () -> List<MediaItem>): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+        executor.submit<LibraryResult<ImmutableList<MediaItem>>> {
+            try {
+                LibraryResult.ofItemList(ImmutableList.copyOf(block()), null)
+            } catch (e: Exception) {
+                LibraryResult.ofError(LibraryResult.RESULT_ERROR_IO)
+            }
+        }
+
+    private fun folder(id: String, title: String, subtitle: String?): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setSubtitle(subtitle)
+                    .setIsBrowsable(true)
+                    .setIsPlayable(false)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                    .build()
+            )
+            .build()
+
+    companion object {
+        private const val ROOT = "root"
+        private const val SELVA = "selva"
+        private const val GUARIDA = "guarida"
+        private const val HUELLAS = "huellas"
+        private const val MANADAS = "manadas"
+        private const val MANADA_PREFIX = "manada:"
+        val FAV_COMMAND = SessionCommand("mamba.FAV", Bundle.EMPTY)
+    }
+}

@@ -1,0 +1,48 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Compilar
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --stacktrace
+
+      - name: Preparar APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk out/MambaMusic.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MambaMusic
+          path: out/MambaMusic.apk
+
+      - name: Publicar versión
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: MambaMusic 1.0.${{ github.run_number }}
+          files: out/MambaMusic.apk
+          make_latest: true
+          body: |
+            🐍 MambaMusic — descarga `MambaMusic.apk` e instálala en tu Android.
+            Funciona en Android Auto (activa "Fuentes desconocidas" en los ajustes de desarrollador de Android Auto).
