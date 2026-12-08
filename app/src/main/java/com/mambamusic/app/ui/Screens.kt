@@ -275,7 +275,7 @@ private fun HomeScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen: (
                 recents.take(4).forEachIndexed { i, s ->
                     add { QuickTile(s.title, onClick = { conn.playList(recents, i, t.recents) }) { Thumb(s.thumb, 56.dp, 0.dp) } }
                 }
-                Manadas.all.take(8 - size).forEach { m ->
+                Manadas.genres.take(8 - size).forEach { m ->
                     add { QuickTile("${m.genre}", onClick = { onOpen("manada:${m.key}") }) { EmojiCover(m.emoji, Color(m.color), 56.dp) } }
                 }
             }
@@ -298,14 +298,16 @@ private fun HomeScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen: (
             }
         }
 
-        item { ShelfTitle(t.manadas) }
-        item {
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                items(Manadas.all) { m ->
-                    Column(Modifier.width(150.dp).clickable { onOpen("manada:${m.key}") }) {
-                        ManadaCover(m, 150.dp)
-                        Text("${t.manadaOf} ${m.animal}", fontSize = 13.sp, color = p.muted, maxLines = 1,
-                            modifier = Modifier.padding(top = 8.dp))
+        listOf(t.manadas to Manadas.genres, "✝️ ${t.christian}" to Manadas.christian).forEach { (title, list) ->
+            item { ShelfTitle(title) }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(list) { m ->
+                        Column(Modifier.width(150.dp).clickable { onOpen("manada:${m.key}") }) {
+                            ManadaCover(m, 150.dp)
+                            Text(m.desc, fontSize = 13.sp, color = p.muted, maxLines = 1,
+                                modifier = Modifier.padding(top = 8.dp))
+                        }
                     }
                 }
             }
@@ -540,16 +542,18 @@ private fun SearchScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen:
         } else if (searched.isEmpty()) {
             // Explorar todo: las manadas como las tarjetas de géneros de Spotify.
             LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace)) {
-                item {
-                    Text(t.browseAll, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = p.text,
-                        modifier = Modifier.padding(vertical = 8.dp))
-                }
-                items(Manadas.all.chunked(2)) { row ->
-                    Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        row.forEach { m ->
-                            BrowseCard(m, Modifier.weight(1f)) { onOpen("manada:${m.key}") }
+                listOf(t.browseAll to Manadas.genres, "✝️ ${t.christian}" to Manadas.christian).forEach { (title, list) ->
+                    item {
+                        Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = p.text,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 10.dp))
+                    }
+                    items(list.chunked(2)) { row ->
+                        Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { m ->
+                                BrowseCard(m, Modifier.weight(1f)) { onOpen("manada:${m.key}") }
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -631,6 +635,7 @@ private fun LibraryScreen(onSettings: () -> Unit, onOpen: (String) -> Unit) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip(t.all, filter == 0) { filter = 0 }
             Chip(t.manadas, filter == 1) { filter = 1 }
+            Chip("✝️ ${t.christian}", filter == 2) { filter = 2 }
         }
         LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
             if (filter == 0) {
@@ -643,8 +648,13 @@ private fun LibraryScreen(onSettings: () -> Unit, onOpen: (String) -> Unit) {
                     }
                 }
             }
-            items(Manadas.all) { m ->
-                LibraryRow(m.genre, "${t.manadaOf} ${m.animal}", onClick = { onOpen("manada:${m.key}") }) {
+            val shown = when (filter) {
+                1 -> Manadas.genres
+                2 -> Manadas.christian
+                else -> Manadas.genres + Manadas.christian
+            }
+            items(shown) { m ->
+                LibraryRow(m.genre, m.desc, onClick = { onOpen("manada:${m.key}") }) {
                     EmojiCover(m.emoji, Color(m.color), 64.dp)
                 }
             }
@@ -751,7 +761,7 @@ private fun DetailScreen(id: String, conn: PlayerConnection, onBack: () -> Unit)
                     LogoBadge(20.dp)
                     Text(
                         "  MambaMusic" + (songs?.let { " · ${it.size} ${t.songs}" } ?: "") +
-                            (manada?.let { " · ${t.manadaOf} ${it.animal} ${it.emoji}" } ?: ""),
+                            (manada?.let { " · ${it.emoji} ${it.desc}" } ?: ""),
                         color = p.muted, fontSize = 13.sp,
                     )
                 }

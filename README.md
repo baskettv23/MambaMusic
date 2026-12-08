@@ -13,7 +13,8 @@ Reproductor de música para Android con todo el catálogo de YouTube Music: sin 
 ## Qué tiene
 
 - 🌴 **Selva** — inicio con tus huellas recientes y las manadas.
-- 🦁 **Manadas** — cada género tiene su animal: 🐍 Reggaetón, 🐸 Salsa boricua, 🐯 Trap latino, 🦁 Rock, 🐺 Metal, 🦅 Pop, 🦍 Hip-hop, 🐆 R&B, 🐂 Regional mexicano, 🦩 Bachata, 🦈 Electrónica, 🐬 Chill, 🦉 Lo-fi, 🐎 Country, 🕊️ Cristiana, 🐘 Clásicos.
+- 🎵 **Géneros** con su logo: 🎤 Reggaetón, 🎺 Salsa boricua, 💎 Trap latino, 🎸 Rock, 🤘 Metal, ⭐ Pop, 🎧 Hip-hop, 🎙️ R&B, 🪗 Regional mexicano, 💃 Bachata, 🥁 Dembow, 🎛️ Electrónica, 🌊 Chill, 📻 Lo-fi, 🤠 Country, 💿 Clásicos.
+- ✝️ **Música cristiana**: Lo más escuchado, 🙌 Adoración, 🎶 Alabanzas, 🕊️ Urbano cristiano, 🎺 Salsa cristiana, 📖 Coros e himnos y 🎹 Worship en inglés.
 - 🔎 **Cazar** — busca cualquier canción o artista en YouTube Music.
 - 🐍 **Guarida** — tus favoritos (❤) y tus huellas (lo último que escuchaste).
 - 🎧 Sigue sonando con la pantalla apagada, con controles en la notificación, la pantalla de bloqueo y los audífonos.
@@ -25,7 +26,7 @@ Reproductor de música para Android con todo el catálogo de YouTube Music: sin 
 - 📻 **Radio automática**: cuando se acaba la cola sigue con canciones parecidas de YouTube Music.
 - 🎨 **Colores de la carátula** en el reproductor, 🎚️ **ecualizador**, 🌙 **temporizador para dormir**, 🐾 **cola** y **sugerencias** mientras buscas.
 - 💾 Lo que escuchas se guarda (hasta 1 GB) para que vuelva a sonar al instante y sin internet.
-- 🚗 **Android Auto**: navega Selva, Guarida, Huellas y Manadas desde la pantalla del carro, busca con el teclado o con la voz ("Ok Google, pon Bad Bunny en MambaMusic") y guarda canciones con el botón ❤.
+- 🚗 **Android Auto**: navega Selva, Guarida, Huellas, Géneros y Música cristiana desde la pantalla del carro, busca con el teclado o con la voz ("Ok Google, pon Bad Bunny en MambaMusic") y guarda canciones con el botón ❤.
 
 ## Descargar
 

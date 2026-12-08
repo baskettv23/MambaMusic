@@ -311,15 +311,17 @@ class PlaybackService : MediaLibraryService() {
                         folder(SELVA, "🌴 Selva", "Lo más sonado"),
                         folder(GUARIDA, "🐍 Tu guarida", "Favoritos"),
                         folder(HUELLAS, "🐾 Huellas", "Escuchado recientemente"),
-                        folder(MANADAS, "🦁 Manadas", "Géneros con su animal"),
+                        folder(MANADAS, "🎵 Géneros", "Reggaetón, salsa, trap y más"),
+                        folder(CRISTIANA, "✝️ Música cristiana", "Adoración, alabanzas y urbano cristiano"),
                     )
                 )
                 parentId == GUARIDA -> ok(songs(MusicRepo.favorites.value))
                 parentId == HUELLAS -> ok(songs(MusicRepo.recents.value))
                 parentId == MANADAS -> ok(
-                    Manadas.all.map {
-                        folder("$MANADA_PREFIX${it.key}", "${it.emoji} ${it.genre}", it.animal)
-                    }
+                    Manadas.genres.map { folder("$MANADA_PREFIX${it.key}", "${it.emoji} ${it.genre}", it.desc) }
+                )
+                parentId == CRISTIANA -> ok(
+                    Manadas.christian.map { folder("$MANADA_PREFIX${it.key}", "${it.emoji} ${it.genre}", it.desc) }
                 )
                 parentId == SELVA -> async { songs(MusicRepo.search("top hits latino 2026")) }
                 parentId.startsWith(MANADA_PREFIX) ->
@@ -464,6 +466,7 @@ class PlaybackService : MediaLibraryService() {
         private const val GUARIDA = "guarida"
         private const val HUELLAS = "huellas"
         private const val MANADAS = "manadas"
+        private const val CRISTIANA = "cristiana"
         private const val MANADA_PREFIX = "manada:"
         val FAV_COMMAND = SessionCommand("mamba.FAV", Bundle.EMPTY)
         val SLEEP_COMMAND = SessionCommand("mamba.SLEEP", Bundle.EMPTY)

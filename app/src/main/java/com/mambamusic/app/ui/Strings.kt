@@ -79,6 +79,7 @@ data class Txt(
     val source: String = "Fuente de la música",
     val sourceDesc: String = "YouTube Music por InnerTube (cliente ANDROID_VR, como VIVI Music). Si falla, entra NewPipe de respaldo.",
     val queue: String = "En cola",
+    val christian: String = "Música cristiana",
 )
 
 val Espanol = Txt(
@@ -89,11 +90,11 @@ val Espanol = Txt(
     afternoon = "Buenas tardes",
     night = "Buenas noches",
     recents = "Huellas recientes",
-    manadas = "Manadas",
+    manadas = "Géneros",
     topHits = "Lo más sonado en la selva",
     liked = "Canciones que te gustan",
     songs = "canciones",
-    browseAll = "Explorar todas las manadas",
+    browseAll = "Explorar todos los géneros",
     searchHint = "¿Qué quieres escuchar?",
     searchEmpty = "La mamba caza cualquier canción, artista o álbum en YouTube Music.",
     playingFrom = "REPRODUCIENDO DESDE",
@@ -146,11 +147,11 @@ private val EnglishBase = Txt(
     afternoon = "Good afternoon",
     night = "Good evening",
     recents = "Recent tracks",
-    manadas = "Packs",
+    manadas = "Genres",
     topHits = "Top of the jungle",
     liked = "Liked songs",
     songs = "songs",
-    browseAll = "Browse all packs",
+    browseAll = "Browse all genres",
     searchHint = "What do you want to listen to?",
     searchEmpty = "The mamba hunts any song, artist or album on YouTube Music.",
     playingFrom = "PLAYING FROM",
@@ -217,6 +218,7 @@ val English = EnglishBase.copy(
     source = "Music source",
     sourceDesc = "YouTube Music via InnerTube (ANDROID_VR client, like VIVI Music). NewPipe steps in if it fails.",
     queue = "Up next",
+    christian = "Christian music",
 )
 
 val LocalTxt = staticCompositionLocalOf { Espanol }
