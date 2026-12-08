@@ -7,7 +7,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import com.mambamusic.app.data.Settings
 
 class MainActivity : ComponentActivity() {
 
@@ -23,7 +28,13 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
         }
         setContent {
-            MambaTheme { MambaRoot(connection) }
+            val settings by Settings.state.collectAsState()
+            SideEffect {
+                val c = WindowCompat.getInsetsController(window, window.decorView)
+                c.isAppearanceLightStatusBars = !settings.dark
+                c.isAppearanceLightNavigationBars = !settings.dark
+            }
+            MambaTheme(settings) { MambaRoot(connection) }
         }
     }
 

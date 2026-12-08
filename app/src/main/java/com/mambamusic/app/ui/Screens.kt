@@ -7,11 +7,12 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,47 +25,53 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -78,15 +85,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -94,6 +109,7 @@ import com.mambamusic.app.R
 import com.mambamusic.app.data.Manada
 import com.mambamusic.app.data.Manadas
 import com.mambamusic.app.data.MusicRepo
+import com.mambamusic.app.data.Settings as AppPrefs
 import com.mambamusic.app.data.Song
 import com.mambamusic.app.data.formatDuration
 import kotlinx.coroutines.Dispatchers
@@ -102,15 +118,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 
-private enum class Tab(val label: String, val emoji: String) {
-    SELVA("Selva", "🌴"), CAZAR("Cazar", "🔎"), GUARIDA("Guarida", "🐍")
-}
+private enum class Tab { HOME, SEARCH, LIBRARY }
+
+private const val TOP_QUERY = "top hits latino 2026"
+
+// ======================================================================
+// Raíz
+// ======================================================================
 
 @Composable
 fun MambaRoot(conn: PlayerConnection) {
-    var tab by rememberSaveable { mutableStateOf(Tab.SELVA) }
-    var manadaKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val p = LocalPalette.current
+    val settings by AppPrefs.state.collectAsState()
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    // "manada:<key>", "liked", "recents", "top" o null
+    var detail by rememberSaveable { mutableStateOf<String?>(null) }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(conn.isPlaying) {
         while (true) {
@@ -118,331 +142,426 @@ fun MambaRoot(conn: PlayerConnection) {
             delay(500)
         }
     }
-
-    BackHandler(enabled = showPlayer || manadaKey != null) {
-        if (showPlayer) showPlayer = false else manadaKey = null
+    LaunchedEffect(settings.autoUpdate) {
+        if (settings.autoUpdate) UpdateUi.checkOnOpen()
     }
 
-    Box(Modifier.fillMaxSize().background(Mamba.Black)) {
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f)) {
-                val key = manadaKey
-                if (key != null) {
-                    ManadaScreen(Manadas.byKey(key)!!, conn) { manadaKey = null }
-                } else when (tab) {
-                    Tab.SELVA -> SelvaScreen(conn) { manadaKey = it.key }
-                    Tab.CAZAR -> CazarScreen(conn)
-                    Tab.GUARIDA -> GuaridaScreen(conn)
-                }
-            }
-            if (conn.current != null) MiniPlayer(conn) { showPlayer = true }
-            NavigationBar(containerColor = Mamba.Surface) {
-                Tab.entries.forEach { t ->
-                    NavigationBarItem(
-                        selected = tab == t && manadaKey == null,
-                        onClick = { tab = t; manadaKey = null },
-                        icon = { Text(t.emoji, fontSize = 20.sp) },
-                        label = { Text(t.label) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedTextColor = Mamba.Green,
-                            indicatorColor = Mamba.Green.copy(alpha = 0.18f),
-                            unselectedTextColor = Mamba.Muted,
-                        ),
-                    )
-                }
+    BackHandler(enabled = showPlayer || showSettings || detail != null) {
+        when {
+            showPlayer -> showPlayer = false
+            showSettings -> showSettings = false
+            else -> detail = null
+        }
+    }
+
+    val openSettings = { showSettings = true }
+
+    Box(Modifier.fillMaxSize().background(p.bg)) {
+        Box(Modifier.fillMaxSize()) {
+            val d = detail
+            if (d != null) {
+                DetailScreen(d, conn) { detail = null }
+            } else when (tab) {
+                Tab.HOME -> HomeScreen(conn, openSettings) { detail = it }
+                Tab.SEARCH -> SearchScreen(conn, openSettings) { detail = it }
+                Tab.LIBRARY -> LibraryScreen(openSettings) { detail = it }
             }
         }
+
+        // Mini reproductor + barra de abajo, flotando sobre el contenido como en Spotify.
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            if (conn.current != null) MiniPlayer(conn) { showPlayer = true }
+            BottomBar(tab) { tab = it; detail = null }
+        }
+
+        AnimatedVisibility(
+            visible = showSettings,
+            enter = slideInHorizontally { it },
+            exit = slideOutHorizontally { it },
+        ) { SettingsScreen { showSettings = false } }
+
         AnimatedVisibility(
             visible = showPlayer && conn.current != null,
             enter = slideInVertically { it },
             exit = slideOutVertically { it },
-        ) {
-            FullPlayer(conn) { showPlayer = false }
+        ) { FullPlayer(conn) { showPlayer = false } }
+
+        if (UpdateUi.showPrompt) UpdatePrompt()
+    }
+}
+
+/** Espacio al final de las listas para que el mini reproductor no tape nada. */
+private val BottomSpace = 150.dp
+
+@Composable
+private fun BottomBar(tab: Tab, onTab: (Tab) -> Unit) {
+    val p = LocalPalette.current
+    val t = LocalTxt.current
+    Row(
+        Modifier.fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(p.bg.copy(alpha = 0.85f), p.bg)))
+            .navigationBarsPadding()
+            .padding(top = 6.dp, bottom = 4.dp),
+    ) {
+        BarItem(tab == Tab.HOME, Icons.Filled.Home, Icons.Outlined.Home, t.home) { onTab(Tab.HOME) }
+        BarItem(tab == Tab.SEARCH, Icons.Filled.Search, Icons.Outlined.Search, t.search) { onTab(Tab.SEARCH) }
+        BarItem(tab == Tab.LIBRARY, Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic, t.library) {
+            onTab(Tab.LIBRARY)
         }
     }
 }
 
-// ---------------- Selva (inicio) ----------------
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.BarItem(
+    selected: Boolean, on: ImageVector, off: ImageVector, label: String, onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val color = if (selected) p.text else p.muted
+    Column(
+        Modifier.weight(1f).clickable(onClick = onClick).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(if (selected) on else off, contentDescription = label, tint = color, modifier = Modifier.size(26.dp))
+        Text(label, color = color, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+    }
+}
+
+// ======================================================================
+// Inicio
+// ======================================================================
 
 @Composable
-private fun SelvaScreen(conn: PlayerConnection, onManada: (Manada) -> Unit) {
+private fun HomeScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen: (String) -> Unit) {
+    val p = LocalPalette.current
+    val t = LocalTxt.current
     val recents by MusicRepo.recents.collectAsState()
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        modifier = Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    val favs by MusicRepo.favorites.collectAsState()
+    var top by remember { mutableStateOf<List<Song>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        top = withContext(Dispatchers.IO) { runCatching { MusicRepo.search(TOP_QUERY) }.getOrDefault(emptyList()) }
+    }
+    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    val greeting = when (hour) {
+        in 5..11 -> t.morning
+        in 12..18 -> t.afternoon
+        else -> t.night
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(0f to p.accent.copy(alpha = 0.22f), 0.25f to p.bg)
+        ),
+        contentPadding = PaddingValues(bottom = BottomSpace),
     ) {
-        item(span = { GridItemSpan(2) }) { Header() }
-        if (recents.isNotEmpty()) {
-            item(span = { GridItemSpan(2) }) { SectionTitle("🐾 Huellas recientes") }
-            item(span = { GridItemSpan(2) }) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    itemsIndexed(recents.take(20)) { i, s ->
-                        SongCard(s) { conn.playList(recents, i) }
+        item {
+            Row(
+                Modifier.statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LogoBadge(34.dp)
+                Spacer(Modifier.width(12.dp))
+                Text(greeting, fontSize = 24.sp, fontWeight = FontWeight.Black, color = p.text, modifier = Modifier.weight(1f))
+                IconButton(onClick = onSettings) {
+                    Icon(Icons.Filled.Settings, contentDescription = t.settings, tint = p.text)
+                }
+            }
+        }
+
+        // Accesos rápidos 2 x 4, como Spotify.
+        item {
+            val tiles = buildList<@Composable () -> Unit> {
+                add { QuickTile(t.liked, onClick = { onOpen("liked") }) { LikedCover(56.dp) } }
+                add { QuickTile(t.recents, onClick = { onOpen("recents") }) { EmojiCover("🐾", p.accent, 56.dp) } }
+                recents.take(4).forEachIndexed { i, s ->
+                    add { QuickTile(s.title, onClick = { conn.playList(recents, i, t.recents) }) { Thumb(s.thumb, 56.dp, 0.dp) } }
+                }
+                Manadas.all.take(8 - size).forEach { m ->
+                    add { QuickTile("${m.genre}", onClick = { onOpen("manada:${m.key}") }) { EmojiCover(m.emoji, Color(m.color), 56.dp) } }
+                }
+            }
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                tiles.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { tile -> Box(Modifier.weight(1f)) { tile() } }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
         }
-        item(span = { GridItemSpan(2) }) { SectionTitle("🦁 Manadas") }
-        items(Manadas.all) { m -> ManadaCard(m) { onManada(m) } }
+
+        if (top.isNotEmpty()) {
+            item { ShelfTitle(t.topHits) }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    itemsIndexed(top.take(15)) { i, s -> SongCard(s) { conn.playList(top, i, t.topHits) } }
+                }
+            }
+        }
+
+        item { ShelfTitle(t.manadas) }
+        item {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                items(Manadas.all) { m ->
+                    Column(Modifier.width(150.dp).clickable { onOpen("manada:${m.key}") }) {
+                        ManadaCover(m, 150.dp)
+                        Text("${t.manadaOf} ${m.animal}", fontSize = 13.sp, color = p.muted, maxLines = 1,
+                            modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            }
+        }
+
+        if (recents.isNotEmpty()) {
+            item { ShelfTitle(t.recents) }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    itemsIndexed(recents.take(20)) { i, s -> SongCard(s) { conn.playList(recents, i, t.recents) } }
+                }
+            }
+        }
+
+        if (favs.isNotEmpty()) {
+            item { ShelfTitle(t.liked) }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    itemsIndexed(favs.take(20)) { i, s -> SongCard(s) { conn.playList(favs, i, t.liked) } }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun Header() {
-    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    val greeting = when (hour) {
-        in 5..11 -> "Buenos días, la selva despierta"
-        in 12..18 -> "Buenas tardes, a cazar canciones"
-        else -> "Buenas noches, hora de los búhos"
-    }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
-        Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))) {
-            Image(
-                painter = painterResource(R.drawable.ic_launcher_background),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Image(
-                painter = painterResource(R.drawable.ic_launcher_foreground),
-                contentDescription = "MambaMusic",
-                modifier = Modifier.fillMaxSize().scale(1.35f),
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column {
-            Text(
-                "MambaMusic",
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Black,
-                color = Mamba.Green,
-            )
-            Text(greeting, color = Mamba.Muted, fontSize = 14.sp)
-        }
-    }
-}
-
-@Composable
-private fun SectionTitle(text: String) {
+private fun ShelfTitle(text: String) {
     Text(
-        text,
-        fontSize = 19.sp,
-        fontWeight = FontWeight.Bold,
-        color = Mamba.Text,
-        modifier = Modifier.padding(top = 8.dp),
+        text, fontSize = 22.sp, fontWeight = FontWeight.Black, color = LocalPalette.current.text,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp),
     )
 }
 
 @Composable
-private fun ManadaCard(m: Manada, onClick: () -> Unit) {
-    val c = Color(m.color)
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(104.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Brush.linearGradient(listOf(c.copy(alpha = 0.85f), c.copy(alpha = 0.25f), Mamba.Card)))
-            .clickable(onClick = onClick)
-            .padding(14.dp),
+private fun QuickTile(title: String, onClick: () -> Unit, cover: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(6.dp))
+            .background(p.elevated.copy(alpha = if (p.dark) 0.9f else 1f))
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        cover()
         Text(
-            m.emoji,
-            fontSize = 44.sp,
-            modifier = Modifier.align(Alignment.BottomEnd),
+            title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.text, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp),
         )
-        Column(Modifier.align(Alignment.TopStart)) {
-            Text(m.genre, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White, maxLines = 2)
-            Text(m.animal, fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f))
-        }
     }
 }
 
 @Composable
 private fun SongCard(s: Song, onClick: () -> Unit) {
-    Column(Modifier.width(132.dp).clickable(onClick = onClick)) {
-        AsyncImage(
-            model = s.thumb,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(132.dp).clip(RoundedCornerShape(14.dp)).background(Mamba.Card),
-        )
-        Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(top = 6.dp))
-        Text(s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Mamba.Muted, fontSize = 12.sp)
+    val p = LocalPalette.current
+    Column(Modifier.width(150.dp).clickable(onClick = onClick)) {
+        Thumb(s.thumb, 150.dp, 6.dp)
+        Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold,
+            color = p.text, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+        Text(s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = p.muted, fontSize = 13.sp)
     }
 }
 
-// ---------------- Manada (género) ----------------
+// ======================================================================
+// Portadas
+// ======================================================================
 
 @Composable
-private fun ManadaScreen(m: Manada, conn: PlayerConnection, onBack: () -> Unit) {
-    var songs by remember(m.key) { mutableStateOf<List<Song>?>(null) }
-    var failed by remember(m.key) { mutableStateOf(false) }
-    LaunchedEffect(m.key) {
-        val r = withContext(Dispatchers.IO) { runCatching { MusicRepo.manada(m.key) } }
-        songs = r.getOrNull() ?: emptyList()
-        failed = r.isFailure
-    }
-    val c = Color(m.color)
-    Column(Modifier.fillMaxSize()) {
-        Box(
-            Modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(c.copy(alpha = 0.6f), Mamba.Black)))
-                .statusBarsPadding()
-                .padding(16.dp)
-        ) {
-            Column {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(m.emoji, fontSize = 56.sp)
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text("Manada del ${m.animal}", color = Color.White.copy(alpha = 0.8f))
-                        Text(m.genre, fontSize = 28.sp, fontWeight = FontWeight.Black)
-                    }
-                }
-                val list = songs
-                if (!list.isNullOrEmpty()) {
-                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PillButton("▶  Tocar", Mamba.Green, Mamba.Black) { conn.playList(list, 0) }
-                        PillButton("🔀  Al azar", Mamba.Card, Mamba.Text) {
-                            conn.playList(list.shuffled(), 0)
-                        }
-                    }
-                }
-            }
-        }
-        SongList(songs, failed, conn, emptyText = "No encontramos canciones en esta manada")
+fun LogoBadge(size: Dp) {
+    Box(Modifier.size(size).clip(CircleShape)) {
+        Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.fillMaxSize())
+        Image(painterResource(R.drawable.ic_launcher_foreground), "MambaMusic", Modifier.fillMaxSize().scale(1.4f))
     }
 }
 
 @Composable
-private fun PillButton(text: String, bg: Color, fg: Color, onClick: () -> Unit) {
+private fun Thumb(url: String, size: Dp, corner: Dp) {
+    AsyncImage(
+        model = url, contentDescription = null, contentScale = ContentScale.Crop,
+        modifier = Modifier.size(size).clip(RoundedCornerShape(corner)).background(LocalPalette.current.card),
+    )
+}
+
+@Composable
+private fun LikedCover(size: Dp) {
     Box(
-        Modifier.clip(CircleShape).background(bg).clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 10.dp)
-    ) { Text(text, color = fg, fontWeight = FontWeight.Bold) }
+        Modifier.size(size).background(Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFF8E8EE5), Color(0xFFC4EFD9)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Filled.Favorite, null, tint = Color.White, modifier = Modifier.size(size * 0.42f))
+    }
 }
 
-// ---------------- Cazar (buscar) ----------------
+@Composable
+private fun EmojiCover(emoji: String, color: Color, size: Dp) {
+    Box(
+        Modifier.size(size).background(Brush.linearGradient(listOf(color, lerp(color, Color.Black, 0.55f)))),
+        contentAlignment = Alignment.Center,
+    ) { Text(emoji, fontSize = (size.value * 0.45f).sp) }
+}
 
 @Composable
-private fun CazarScreen(conn: PlayerConnection) {
+private fun ManadaCover(m: Manada, size: Dp) {
+    val c = Color(m.color)
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(6.dp))
+            .background(Brush.linearGradient(listOf(c, lerp(c, Color.Black, 0.6f)))),
+    ) {
+        Text(
+            m.emoji, fontSize = (size.value * 0.42f).sp,
+            modifier = Modifier.align(Alignment.BottomEnd).offset(x = size * 0.06f, y = size * 0.04f).rotate(18f),
+        )
+        Text(
+            m.genre, color = Color.White, fontWeight = FontWeight.Black, fontSize = (size.value * 0.11f).sp,
+            lineHeight = (size.value * 0.12f).sp, modifier = Modifier.padding(size * 0.08f),
+        )
+    }
+}
+
+// ======================================================================
+// Buscar
+// ======================================================================
+
+@Composable
+private fun SearchScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen: (String) -> Unit) {
+    val p = LocalPalette.current
+    val t = LocalTxt.current
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Song>?>(emptyList()) }
     var failed by remember { mutableStateOf(false) }
+    var searched by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
 
     fun search() {
-        if (query.isBlank()) return
+        val q = query.trim()
+        if (q.isEmpty()) return
         focus.clearFocus()
         results = null
+        searched = q
         scope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { MusicRepo.search(query) } }
+            val r = withContext(Dispatchers.IO) { runCatching { MusicRepo.search(q) } }
             results = r.getOrNull() ?: emptyList()
             failed = r.isFailure
         }
     }
+    LaunchedEffect(Unit) { if (searched.isNotEmpty() && results?.isEmpty() == true) { query = searched; search() } }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Text(
-            "Cazar canciones",
-            fontSize = 26.sp, fontWeight = FontWeight.Black, color = Mamba.Green,
-            modifier = Modifier.padding(start = 16.dp, top = 16.dp),
-        )
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("Canción, artista o álbum…") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { search() }),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Mamba.Green,
-                unfocusedBorderColor = Mamba.Card,
-                focusedContainerColor = Mamba.Surface,
-                unfocusedContainerColor = Mamba.Surface,
-            ),
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-        )
-        if (results?.isEmpty() == true && !failed && query.isBlank()) {
-            EmptyState("🐍", "Escribe lo que quieras escuchar.\nLa mamba lo caza en YouTube Music.")
-        } else {
-            SongList(results, failed, conn, emptyText = "Nada por aquí. Prueba otra búsqueda")
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            LogoBadge(34.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(t.search, fontSize = 24.sp, fontWeight = FontWeight.Black, color = p.text, modifier = Modifier.weight(1f))
+            IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, t.settings, tint = p.text) }
         }
-    }
-}
-
-// ---------------- Guarida (biblioteca) ----------------
-
-@Composable
-private fun GuaridaScreen(conn: PlayerConnection) {
-    val favs by MusicRepo.favorites.collectAsState()
-    val recents by MusicRepo.recents.collectAsState()
-    var showRecents by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Text(
-            "Tu guarida",
-            fontSize = 26.sp, fontWeight = FontWeight.Black, color = Mamba.Green,
-            modifier = Modifier.padding(start = 16.dp, top = 16.dp),
-        )
-        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PillButton(
-                "❤  Favoritos (${favs.size})",
-                if (!showRecents) Mamba.Green else Mamba.Card,
-                if (!showRecents) Mamba.Black else Mamba.Text,
-            ) { showRecents = false }
-            PillButton(
-                "🐾  Huellas",
-                if (showRecents) Mamba.Green else Mamba.Card,
-                if (showRecents) Mamba.Black else Mamba.Text,
-            ) { showRecents = true }
-        }
-        val list = if (showRecents) recents else favs
-        if (list.isEmpty()) {
-            EmptyState(
-                if (showRecents) "🐾" else "🥚",
-                if (showRecents) "Todavía no hay huellas.\nToca algo y aparecerá aquí."
-                else "Tu guarida está vacía.\nToca el ❤ en cualquier canción para guardarla.",
-            )
-        } else {
-            SongList(list, false, conn, emptyText = "")
-        }
-    }
-}
-
-// ---------------- Listas ----------------
-
-@Composable
-private fun SongList(songs: List<Song>?, failed: Boolean, conn: PlayerConnection, emptyText: String) {
-    when {
-        songs == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(color = Mamba.Green)
-                Text("Cazando… 🐾", color = Mamba.Muted, modifier = Modifier.padding(top = 12.dp))
+        val boxBg = if (p.dark) Color.White else p.card
+        Row(
+            Modifier.padding(16.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp)).background(boxBg)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Search, null, tint = Color(0xFF121212), modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) Text(t.searchHint, color = Color(0xFF535353), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color(0xFF121212), fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                    cursorBrush = SolidColor(Color(0xFF121212)),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { search() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { query = ""; results = emptyList(); searched = "" }) {
+                    Icon(Icons.Filled.Close, null, tint = Color(0xFF121212))
+                }
             }
         }
-        failed -> EmptyState("🦖", "No hubo conexión con la selva.\nRevisa tu internet e intenta otra vez.")
-        songs.isEmpty() -> EmptyState("🦗", emptyText)
-        else -> {
-            val favs by MusicRepo.favorites.collectAsState()
-            LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
-                itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
-                    SongRow(
-                        s,
-                        playing = conn.current?.id == s.id,
-                        favorite = favs.any { it.id == s.id },
-                        onClick = { conn.playList(songs, i) },
-                        onFavorite = { MusicRepo.toggleFavorite(s) },
-                        onQueue = { conn.playNext(s) },
-                    )
+
+        if (searched.isEmpty()) {
+            // Explorar todo: las manadas como las tarjetas de géneros de Spotify.
+            LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace)) {
+                item {
+                    Text(t.browseAll, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = p.text,
+                        modifier = Modifier.padding(vertical = 8.dp))
+                }
+                items(Manadas.all.chunked(2)) { row ->
+                    Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { m ->
+                            BrowseCard(m, Modifier.weight(1f)) { onOpen("manada:${m.key}") }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        } else {
+            SongList(results, failed, conn, t.nothingFound, from = searched)
+        }
+    }
+}
+
+@Composable
+private fun BrowseCard(m: Manada, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.height(100.dp).clip(RoundedCornerShape(8.dp)).background(Color(m.color)).clickable(onClick = onClick),
+    ) {
+        Text(
+            m.genre, color = Color.White, fontWeight = FontWeight.Black, fontSize = 17.sp,
+            modifier = Modifier.padding(12.dp).width(110.dp),
+        )
+        Text(
+            m.emoji, fontSize = 52.sp,
+            modifier = Modifier.align(Alignment.BottomEnd).offset(x = 10.dp, y = 8.dp).rotate(25f),
+        )
+    }
+}
+
+// ======================================================================
+// Tu guarida (biblioteca)
+// ======================================================================
+
+@Composable
+private fun LibraryScreen(onSettings: () -> Unit, onOpen: (String) -> Unit) {
+    val p = LocalPalette.current
+    val t = LocalTxt.current
+    val favs by MusicRepo.favorites.collectAsState()
+    val recents by MusicRepo.recents.collectAsState()
+    var filter by rememberSaveable { mutableStateOf(0) } // 0 todo, 1 manadas
+
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            LogoBadge(34.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(t.library, fontSize = 24.sp, fontWeight = FontWeight.Black, color = p.text, modifier = Modifier.weight(1f))
+            IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, t.settings, tint = p.text) }
+        }
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip(t.all, filter == 0) { filter = 0 }
+            Chip(t.manadas, filter == 1) { filter = 1 }
+        }
+        LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
+            if (filter == 0) {
+                item {
+                    LibraryRow(t.liked, "🐍 ${favs.size} ${t.songs}", onClick = { onOpen("liked") }) { LikedCover(64.dp) }
+                }
+                item {
+                    LibraryRow(t.recents, "${recents.size} ${t.songs}", onClick = { onOpen("recents") }) {
+                        EmojiCover("🐾", p.accent, 64.dp)
+                    }
+                }
+            }
+            items(Manadas.all) { m ->
+                LibraryRow(m.genre, "${t.manadaOf} ${m.animal}", onClick = { onOpen("manada:${m.key}") }) {
+                    EmojiCover(m.emoji, Color(m.color), 64.dp)
                 }
             }
         }
@@ -450,104 +569,251 @@ private fun SongList(songs: List<Song>?, failed: Boolean, conn: PlayerConnection
 }
 
 @Composable
-private fun SongRow(
-    s: Song,
-    playing: Boolean,
-    favorite: Boolean,
-    onClick: () -> Unit,
-    onFavorite: () -> Unit,
-    onQueue: () -> Unit,
-) {
+fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        Modifier.clip(CircleShape).background(if (selected) p.accent else p.card).clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+    ) { Text(text, color = if (selected) p.onAccent else p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+}
+
+@Composable
+private fun LibraryRow(title: String, subtitle: String, onClick: () -> Unit, cover: @Composable () -> Unit) {
+    val p = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box {
-            AsyncImage(
-                model = s.thumb,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)).background(Mamba.Card),
-            )
-            if (playing) {
-                Box(
-                    Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.55f)),
-                    contentAlignment = Alignment.Center,
-                ) { Text("🐍", fontSize = 22.sp) }
+        Box(Modifier.clip(RoundedCornerShape(4.dp))) { cover() }
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(title, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
+            Text(subtitle, color = p.muted, fontSize = 13.sp, maxLines = 1)
+        }
+    }
+}
+
+// ======================================================================
+// Lista (manada, favoritos, huellas, lo más sonado)
+// ======================================================================
+
+@Composable
+private fun DetailScreen(id: String, conn: PlayerConnection, onBack: () -> Unit) {
+    val p = LocalPalette.current
+    val t = LocalTxt.current
+    val favs by MusicRepo.favorites.collectAsState()
+    val recents by MusicRepo.recents.collectAsState()
+    val manada = if (id.startsWith("manada:")) Manadas.byKey(id.removePrefix("manada:")) else null
+
+    var loaded by remember(id) { mutableStateOf<List<Song>?>(null) }
+    var failed by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(id) {
+        if (manada != null || id == "top") {
+            val r = withContext(Dispatchers.IO) {
+                runCatching { if (manada != null) MusicRepo.manada(manada.key) else MusicRepo.search(TOP_QUERY) }
+            }
+            loaded = r.getOrNull() ?: emptyList()
+            failed = r.isFailure
+        }
+    }
+    val songs: List<Song>? = when (id) {
+        "liked" -> favs
+        "recents" -> recents
+        else -> loaded
+    }
+    val title = when {
+        manada != null -> manada.genre
+        id == "liked" -> t.liked
+        id == "recents" -> t.recents
+        else -> t.topHits
+    }
+    val color = when {
+        manada != null -> Color(manada.color)
+        id == "liked" -> Color(0xFF5038A0)
+        else -> p.accent
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to lerp(color, p.bg, 0.35f), 0.45f to p.bg)),
+        contentPadding = PaddingValues(bottom = BottomSpace),
+    ) {
+        item {
+            Column(Modifier.statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = p.text) }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(220.dp).clip(RoundedCornerShape(6.dp))) {
+                        when {
+                            manada != null -> ManadaCover(manada, 220.dp)
+                            id == "liked" -> LikedCover(220.dp)
+                            id == "recents" -> EmojiCover("🐾", color, 220.dp)
+                            else -> EmojiCover("🌴", color, 220.dp)
+                        }
+                    }
+                }
+                Text(title, fontSize = 26.sp, fontWeight = FontWeight.Black, color = p.text,
+                    modifier = Modifier.padding(start = 8.dp, top = 20.dp))
+                Row(Modifier.padding(start = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LogoBadge(20.dp)
+                    Text(
+                        "  MambaMusic" + (songs?.let { " · ${it.size} ${t.songs}" } ?: "") +
+                            (manada?.let { " · ${t.manadaOf} ${it.animal} ${it.emoji}" } ?: ""),
+                        color = p.muted, fontSize = 13.sp,
+                    )
+                }
+                val list = songs
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = { if (!list.isNullOrEmpty()) conn.playList(list.shuffled(), 0, title) }) {
+                        Icon(Icons.Filled.Shuffle, null, tint = p.accent, modifier = Modifier.size(28.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier.size(56.dp).clip(CircleShape).background(p.accent)
+                            .clickable { if (!list.isNullOrEmpty()) conn.playList(list, 0, title) },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.PlayArrow, null, tint = p.onAccent, modifier = Modifier.size(34.dp)) }
+                }
             }
         }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(
-                s.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                fontWeight = FontWeight.SemiBold,
-                color = if (playing) Mamba.Green else Mamba.Text,
-            )
-            val sub = listOf(s.artist, formatDuration(s.durationSec)).filter { it.isNotBlank() }.joinToString(" · ")
-            Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Mamba.Muted, fontSize = 13.sp)
-        }
-        IconButton(onClick = onQueue) {
-            Icon(Icons.Default.QueueMusic, contentDescription = "Tocar después", tint = Mamba.Muted)
-        }
-        IconButton(onClick = onFavorite) {
-            Icon(
-                if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                contentDescription = "Guarida",
-                tint = if (favorite) Mamba.Green else Mamba.Muted,
-            )
+        songItems(songs, failed, conn, if (id == "liked") t.emptyLiked else if (id == "recents") t.emptyRecents else t.nothingFound, title)
+    }
+}
+
+// ======================================================================
+// Canciones
+// ======================================================================
+
+@Composable
+private fun SongList(songs: List<Song>?, failed: Boolean, conn: PlayerConnection, emptyText: String, from: String) {
+    LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
+        songItems(songs, failed, conn, emptyText, from)
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.songItems(
+    songs: List<Song>?, failed: Boolean, conn: PlayerConnection, emptyText: String, from: String,
+) {
+    when {
+        songs == null -> item { Loading() }
+        failed -> item { Empty("🦖", null) }
+        songs.isEmpty() -> item { Empty("🦗", emptyText) }
+        else -> itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
+            SongRow(s, conn) { conn.playList(songs, i, from) }
         }
     }
 }
 
 @Composable
-private fun EmptyState(emoji: String, text: String) {
-    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(emoji, fontSize = 56.sp)
-            Text(
-                text, color = Mamba.Muted, fontSize = 15.sp,
-                modifier = Modifier.padding(top = 12.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
+private fun Loading() {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().padding(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        CircularProgressIndicator(color = p.accent)
+        Text(LocalTxt.current.hunting + " 🐾", color = p.muted, modifier = Modifier.padding(top = 12.dp))
+    }
+}
+
+@Composable
+private fun Empty(emoji: String, text: String?) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(emoji, fontSize = 52.sp)
+        Text(text ?: LocalTxt.current.noConnection, color = p.muted, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 12.dp))
+    }
+}
+
+@Composable
+private fun SongRow(s: Song, conn: PlayerConnection, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val t = LocalTxt.current
+    val favs by MusicRepo.favorites.collectAsState()
+    val favorite = favs.any { it.id == s.id }
+    val playing = conn.current?.id == s.id
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Thumb(s.thumb, 50.dp, 4.dp)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp,
+                color = if (playing) p.accent else p.text)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (favorite) {
+                    Icon(Icons.Filled.Favorite, null, tint = p.accent, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
+                val sub = listOf(s.artist, formatDuration(s.durationSec)).filter { it.isNotBlank() }.joinToString(" · ")
+                Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, color = p.muted, fontSize = 13.sp)
+            }
+        }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, null, tint = p.muted) }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text(if (favorite) "💔 ${t.liked}" else "❤ ${t.liked}") },
+                    onClick = { MusicRepo.toggleFavorite(s); menu = false },
+                )
+                DropdownMenuItem(
+                    text = { Text(t.playNext) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null) },
+                    onClick = { conn.playNext(s); menu = false },
+                )
+            }
         }
     }
 }
 
-// ---------------- Reproductor ----------------
+// ======================================================================
+// Reproductor
+// ======================================================================
 
 @Composable
 private fun MiniPlayer(conn: PlayerConnection, onOpen: () -> Unit) {
+    val p = LocalPalette.current
+    val t = LocalTxt.current
     val s = conn.current ?: return
-    val progress = if (conn.duration > 0) conn.position.toFloat() / conn.duration else 0f
-    Column(Modifier.fillMaxWidth().background(Mamba.Surface).clickable(onClick = onOpen)) {
-        Box(Modifier.fillMaxWidth().height(2.dp).background(Mamba.Card)) {
-            Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(2.dp).background(Mamba.Green))
-        }
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            AsyncImage(
-                model = s.thumb, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Mamba.Card),
-            )
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                Text(
-                    conn.error ?: s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (conn.error != null) Mamba.Gold else Mamba.Muted, fontSize = 12.sp,
-                )
+    val favs by MusicRepo.favorites.collectAsState()
+    val favorite = favs.any { it.id == s.id }
+    val bg = if (p.dark) lerp(p.accent, Color.Black, 0.72f) else lerp(p.accent, Color.White, 0.7f)
+    val progress = if (conn.duration > 0) (conn.position.toFloat() / conn.duration).coerceIn(0f, 1f) else 0f
+    Column(
+        Modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(bg)
+            .clickable(onClick = onOpen),
+    ) {
+        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Thumb(s.thumb, 40.dp, 4.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp, color = p.text)
+                Text(if (conn.failed) t.songError else s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontSize = 13.sp, color = p.muted)
+            }
+            IconButton(onClick = { MusicRepo.toggleFavorite(s) }) {
+                Icon(if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, null,
+                    tint = if (favorite) p.accent else p.text)
             }
             if (conn.isBuffering) {
-                CircularProgressIndicator(color = Mamba.Green, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = p.text, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                }
             } else {
                 IconButton(onClick = { conn.toggle() }) {
-                    Icon(if (conn.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Tocar")
+                    Icon(if (conn.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = p.text,
+                        modifier = Modifier.size(30.dp))
                 }
             }
-            IconButton(onClick = { conn.next() }) { Icon(Icons.Default.SkipNext, contentDescription = "Siguiente") }
         }
+        Box(Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(p.text.copy(alpha = 0.2f))) {
+            Box(Modifier.fillMaxWidth(progress).height(2.dp).background(p.text))
+        }
+        Spacer(Modifier.height(2.dp))
     }
 }
 
 @Composable
 private fun FullPlayer(conn: PlayerConnection, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    val t = LocalTxt.current
     val s = conn.current ?: return
     val favs by MusicRepo.favorites.collectAsState()
     val favorite = favs.any { it.id == s.id }
@@ -558,14 +824,15 @@ private fun FullPlayer(conn: PlayerConnection, onClose: () -> Unit) {
     val breathe = rememberInfiniteTransition(label = "respira")
     val scale by breathe.animateFloat(
         initialValue = 1f,
-        targetValue = if (conn.isPlaying) 1.03f else 1f,
-        animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
+        targetValue = if (conn.isPlaying) 1.025f else 1f,
+        animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Reverse),
         label = "escala",
     )
+    val top = lerp(p.accent, if (p.dark) Color.Black else Color.White, if (p.dark) 0.55f else 0.5f)
 
     Column(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF173A25), Mamba.Black, Mamba.Black)))
+            .background(Brush.verticalGradient(0f to top, 0.75f to p.bg))
             .clickable(enabled = false) {}
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -574,98 +841,130 @@ private fun FullPlayer(conn: PlayerConnection, onClose: () -> Unit) {
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Cerrar", modifier = Modifier.size(32.dp))
+                Icon(Icons.Filled.KeyboardArrowDown, null, tint = p.text, modifier = Modifier.size(32.dp))
             }
-            Text(
-                "🐍 Sonando en MambaMusic", color = Mamba.Muted, fontSize = 13.sp,
-                modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(t.playingFrom, color = p.text.copy(alpha = 0.8f), fontSize = 11.sp, letterSpacing = 1.sp)
+                Text(conn.source, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
             Spacer(Modifier.size(48.dp))
         }
-        Spacer(Modifier.weight(0.5f))
+        Spacer(Modifier.weight(0.6f))
         AsyncImage(
             model = s.thumb, contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f).scale(scale)
-                .clip(RoundedCornerShape(28.dp))
-                .border(2.dp, Brush.linearGradient(listOf(Mamba.Lime, Mamba.Deep)), RoundedCornerShape(28.dp))
-                .background(Mamba.Card),
+            modifier = Modifier.fillMaxWidth().aspectRatio(1f).scale(scale).clip(RoundedCornerShape(8.dp)).background(p.card),
         )
-        Spacer(Modifier.weight(0.5f))
+        Spacer(Modifier.weight(0.6f))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(s.title, fontSize = 22.sp, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(s.artist, fontSize = 16.sp, color = Mamba.Muted, maxLines = 1)
+                Text(s.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = p.text, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                Text(if (conn.failed) t.songError else s.artist, fontSize = 16.sp, color = p.muted, maxLines = 1)
             }
             IconButton(onClick = { MusicRepo.toggleFavorite(s) }) {
-                Icon(
-                    if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    contentDescription = "Guarida",
-                    tint = if (favorite) Mamba.Green else Mamba.Text,
-                    modifier = Modifier.size(30.dp),
-                )
+                Icon(if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, null,
+                    tint = if (favorite) p.accent else p.text, modifier = Modifier.size(28.dp))
             }
         }
-        conn.error?.let { Text(it, color = Mamba.Gold, modifier = Modifier.padding(top = 6.dp)) }
 
         val duration = conn.duration.coerceAtLeast(1)
         Slider(
             value = if (dragging) dragValue else (conn.position.toFloat() / duration).coerceIn(0f, 1f),
             onValueChange = { dragging = true; dragValue = it },
-            onValueChangeFinished = {
-                conn.seekTo((dragValue * duration).toLong())
-                dragging = false
-            },
+            onValueChangeFinished = { conn.seekTo((dragValue * duration).toLong()); dragging = false },
             colors = SliderDefaults.colors(
-                thumbColor = Mamba.Lime,
-                activeTrackColor = Mamba.Green,
-                inactiveTrackColor = Mamba.Card,
+                thumbColor = p.text, activeTrackColor = p.text, inactiveTrackColor = p.text.copy(alpha = 0.25f),
             ),
             modifier = Modifier.padding(top = 12.dp),
         )
         Row(Modifier.fillMaxWidth()) {
-            Text(formatDuration(conn.position / 1000).ifEmpty { "0:00" }, color = Mamba.Muted, fontSize = 12.sp)
+            Text(formatDuration(conn.position / 1000).ifEmpty { "0:00" }, color = p.muted, fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
-            Text(formatDuration(conn.duration / 1000), color = Mamba.Muted, fontSize = 12.sp)
+            Text(formatDuration(conn.duration / 1000), color = p.muted, fontSize = 12.sp)
         }
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 16.dp),
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { conn.toggleShuffle() }) {
-                Icon(Icons.Default.Shuffle, contentDescription = "Al azar",
-                    tint = if (conn.shuffle) Mamba.Green else Mamba.Muted)
+                Icon(Icons.Filled.Shuffle, null, tint = if (conn.shuffle) p.accent else p.text)
             }
             IconButton(onClick = { conn.previous() }, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Default.SkipPrevious, contentDescription = "Anterior", modifier = Modifier.size(40.dp))
+                Icon(Icons.Filled.SkipPrevious, null, tint = p.text, modifier = Modifier.size(42.dp))
             }
             Box(
-                Modifier.size(76.dp).clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(Mamba.Lime, Mamba.Green, Mamba.Deep)))
-                    .clickable { conn.toggle() },
+                Modifier.size(68.dp).clip(CircleShape).background(p.text).clickable { conn.toggle() },
                 contentAlignment = Alignment.Center,
             ) {
                 if (conn.isBuffering) {
-                    CircularProgressIndicator(color = Mamba.Black, strokeWidth = 3.dp, modifier = Modifier.size(32.dp))
+                    CircularProgressIndicator(color = p.bg, strokeWidth = 3.dp, modifier = Modifier.size(30.dp))
                 } else {
-                    Icon(
-                        if (conn.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = "Tocar", tint = Mamba.Black, modifier = Modifier.size(42.dp),
-                    )
+                    Icon(if (conn.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, null,
+                        tint = p.bg, modifier = Modifier.size(38.dp))
                 }
             }
             IconButton(onClick = { conn.next() }, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Default.SkipNext, contentDescription = "Siguiente", modifier = Modifier.size(40.dp))
+                Icon(Icons.Filled.SkipNext, null, tint = p.text, modifier = Modifier.size(42.dp))
             }
             IconButton(onClick = { conn.cycleRepeat() }) {
                 Icon(
-                    if (conn.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne
-                    else Icons.Default.Repeat,
-                    contentDescription = "Repetir",
-                    tint = if (conn.repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF) Mamba.Green else Mamba.Muted,
+                    if (conn.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                    null,
+                    tint = if (conn.repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF) p.accent else p.text,
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(16.dp))
     }
+}
+
+// ======================================================================
+// Aviso de actualización al abrir
+// ======================================================================
+
+@Composable
+private fun UpdatePrompt() {
+    val t = LocalTxt.current
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val status = UpdateUi.status
+    val info = when (status) {
+        is UpdateStatus.Available -> status.info
+        is UpdateStatus.Downloading -> status.info
+        is UpdateStatus.Ready -> status.info
+        else -> null
+    }
+    if (info == null) {
+        LaunchedEffect(Unit) { UpdateUi.showPrompt = false }
+        return
+    }
+    AlertDialog(
+        onDismissRequest = { UpdateUi.showPrompt = false },
+        containerColor = p.surface,
+        icon = { LogoBadge(48.dp) },
+        title = { Text("${t.newVersion} ${info.versionName}", color = p.text) },
+        text = {
+            if (status is UpdateStatus.Downloading) {
+                Column {
+                    Text(t.downloading, color = p.muted)
+                    LinearProgressIndicator(
+                        progress = { status.progress }, color = p.accent,
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    )
+                }
+            } else Text(t.autoCheckDesc, color = p.muted)
+        },
+        confirmButton = {
+            TextButton(
+                enabled = status !is UpdateStatus.Downloading,
+                onClick = { scope.launch { UpdateUi.downloadAndInstall(context, info) } },
+            ) { Text(t.install, color = p.accent, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(onClick = { UpdateUi.showPrompt = false }) { Text(t.later, color = p.muted) }
+        },
+    )
 }

@@ -25,7 +25,11 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.ListeningExecutorService
 import com.google.common.util.concurrent.MoreExecutors
+import android.os.Handler
+import android.os.Looper
+import com.mambamusic.app.data.Extras
 import com.mambamusic.app.data.Manadas
+import com.mambamusic.app.data.Settings
 import com.mambamusic.app.data.MusicRepo
 import com.mambamusic.app.data.Song
 import com.mambamusic.app.ui.MainActivity
@@ -47,8 +51,49 @@ class PlaybackService : MediaLibraryService() {
     private val parentOf = ConcurrentHashMap<String, List<Song>>()
     private val searchResults = ConcurrentHashMap<String, List<Song>>()
 
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var skipSegments: List<Pair<Long, Long>> = emptyList()
+    private var extrasFor: String? = null
+
+    /** Revisa cada medio segundo si hay que saltar una parte sin música. */
+    private val skipper = object : Runnable {
+        override fun run() {
+            if (Settings.now.skipNoMusic && player.isPlaying) {
+                val pos = player.currentPosition
+                skipSegments.firstOrNull { pos >= it.first && pos < it.second - 500 }?.let {
+                    val dur = player.duration
+                    if (dur > 0 && it.second >= dur - 1000) player.seekToNextMediaItem()
+                    else player.seekTo(it.second)
+                }
+            }
+            if (!Settings.now.normalize && player.volume < 1f) player.volume = 1f
+            main.postDelayed(this, 500)
+        }
+    }
+
+    /** Volumen parejo y partes sin música de la canción que suena. */
+    private fun loadExtras() {
+        val id = player.currentMediaItem?.mediaId ?: return
+        if (id == extrasFor) return
+        extrasFor = id
+        skipSegments = emptyList()
+        player.volume = 1f
+        executor.execute {
+            val settings = Settings.now
+            val volume = if (settings.normalize) Extras.volumeFor(Extras.loudnessDb(id)) else 1f
+            val segs = Extras.noMusicSegments(id)
+            main.post {
+                if (player.currentMediaItem?.mediaId == id) {
+                    player.volume = if (Settings.now.normalize) volume else 1f
+                    skipSegments = segs
+                }
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        Settings.init(this)
         MusicRepo.init(this)
 
         player = ExoPlayer.Builder(this)
@@ -68,6 +113,7 @@ class PlaybackService : MediaLibraryService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 mediaItem?.let { MusicRepo.addRecent(Song.fromMediaItem(it)) }
                 refreshButtons()
+                loadExtras()
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -90,6 +136,7 @@ class PlaybackService : MediaLibraryService() {
             .setSessionActivity(openApp)
             .build()
         refreshButtons()
+        main.post(skipper)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession = session
@@ -99,6 +146,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        main.removeCallbacks(skipper)
         session.release()
         player.release()
         executor.shutdown()

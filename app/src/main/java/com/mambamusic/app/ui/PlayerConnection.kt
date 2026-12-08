@@ -34,14 +34,16 @@ class PlayerConnection {
         private set
     var repeatMode by mutableStateOf(Player.REPEAT_MODE_OFF)
         private set
-    var error by mutableStateOf<String?>(null)
+    var failed by mutableStateOf(false)
+    /** De dónde salió la lista que suena (manada, búsqueda, guarida…). */
+    var source by mutableStateOf("MambaMusic")
 
     private var future: ListenableFuture<MediaController>? = null
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = sync(player)
         override fun onPlayerError(e: androidx.media3.common.PlaybackException) {
-            error = "No se pudo tocar esta canción 🐍"
+            failed = true
         }
     }
 
@@ -75,17 +77,20 @@ class PlayerConnection {
     }
 
     private fun sync(p: Player) {
+        val before = current?.id
         current = p.currentMediaItem?.let { Song.fromMediaItem(it) }
         isPlaying = p.isPlaying
         isBuffering = p.playbackState == Player.STATE_BUFFERING
         shuffle = p.shuffleModeEnabled
         repeatMode = p.repeatMode
+        if (current?.id != before && p.playbackState != Player.STATE_IDLE) failed = false
         tick()
     }
 
-    fun playList(songs: List<Song>, index: Int) {
+    fun playList(songs: List<Song>, index: Int, from: String? = null) {
         val c = controller ?: return
-        error = null
+        failed = false
+        if (from != null) source = from
         c.setMediaItems(songs.map(Song::toMediaItem), index, 0L)
         c.prepare()
         c.play()

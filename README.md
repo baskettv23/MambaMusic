@@ -18,6 +18,9 @@ Reproductor de música para Android con todo el catálogo de YouTube Music: sin 
 - 🐍 **Guarida** — tus favoritos (❤) y tus huellas (lo último que escuchaste).
 - 🎧 Sigue sonando con la pantalla apagada, con controles en la notificación, la pantalla de bloqueo y los audífonos.
 - 🔀 Al azar, repetir, "tocar después" y lista completa.
+- 🎨 **Estilo Spotify** con tema oscuro o claro y el color de acento que quieras (8 colores o el tuyo).
+- ⚙️ **Ajustes**: idioma (español / inglés), **volumen parejo** (baja las canciones que YouTube mide más altas), **saltar las partes sin música** (intros habladas, marcadas por SponsorBlock).
+- 🔄 **Actualizaciones** desde la app: busca la versión nueva en los Releases de este repo, la baja y la instala. También avisa al abrir.
 - 🚗 **Android Auto**: navega Selva, Guarida, Huellas y Manadas desde la pantalla del carro, busca con el teclado o con la voz ("Ok Google, pon Bad Bunny en MambaMusic") y guarda canciones con el botón ❤.
 
 ## Descargar
