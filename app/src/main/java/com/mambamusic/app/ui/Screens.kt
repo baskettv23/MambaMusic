@@ -445,6 +445,8 @@ private fun SearchScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen:
     var typing by remember { mutableStateOf(false) }
     var session by remember { mutableStateOf<MusicRepo.SongSearch?>(null) }
     var artists by remember { mutableStateOf<List<MusicRepo.Artist>>(emptyList()) }
+    var albums by remember { mutableStateOf<List<MusicRepo.Album>>(emptyList()) }
+    var tab by rememberSaveable { mutableStateOf(0) } // 0 todo, 1 canciones, 2 álbumes, 3 artistas
     var loadingMore by remember { mutableStateOf(false) }
 
     fun search() {
@@ -454,6 +456,7 @@ private fun SearchScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen:
         typing = false
         results = null
         artists = emptyList()
+        albums = emptyList()
         searched = q
         val ss = MusicRepo.SongSearch(q)
         session = ss
@@ -467,6 +470,10 @@ private fun SearchScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen:
         scope.launch {
             val a = withContext(Dispatchers.IO) { runCatching { MusicRepo.searchArtists(q) }.getOrDefault(emptyList()) }
             if (session === ss) artists = a
+        }
+        scope.launch {
+            val al = withContext(Dispatchers.IO) { runCatching { MusicRepo.searchAlbums(q) }.getOrDefault(emptyList()) }
+            if (session === ss) albums = al
         }
     }
 
@@ -561,8 +568,50 @@ private fun SearchScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen:
             }
         } else {
             val list = results
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip(t.all, tab == 0) { tab = 0 }
+                Chip(t.songsTab, tab == 1) { tab = 1 }
+                Chip(t.albumsTab, tab == 2) { tab = 2 }
+                Chip(t.artistsTab, tab == 3) { tab = 3 }
+            }
             LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
-                if (artists.isNotEmpty()) {
+                if (tab == 2) {
+                    if (albums.isEmpty()) item { Loading() }
+                    items(albums) { a ->
+                        LibraryRow(a.name, listOf(t.album, a.artist, a.year).filter { it.isNotBlank() }.joinToString(" · "),
+                            onClick = { onOpen("album:${a.url}") }) { Thumb(a.thumb, 64.dp, 0.dp) }
+                    }
+                    return@LazyColumn
+                }
+                if (tab == 3) {
+                    if (artists.isEmpty()) item { Loading() }
+                    items(artists) { a ->
+                        LibraryRow(a.name, t.artistsTab.dropLast(1), onClick = { onOpen("artist:${a.name}") }) {
+                            AsyncImage(model = a.thumb, contentDescription = null, contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(64.dp).clip(CircleShape).background(p.card))
+                        }
+                    }
+                    return@LazyColumn
+                }
+                if (tab == 0 && albums.isNotEmpty()) {
+                    item { ShelfTitle(t.albumsTab) }
+                    item {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            items(albums) { a ->
+                                Column(Modifier.width(140.dp).clickable { onOpen("album:${a.url}") }) {
+                                    Thumb(a.thumb, 140.dp, 6.dp)
+                                    Text(a.name, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                                    Text(listOf(a.year, a.artist).filter { it.isNotBlank() }.joinToString(" · "),
+                                        color = p.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (tab == 0 && artists.isNotEmpty()) {
+                    item { ShelfTitle(t.artistsTab) }
+
                     item {
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
@@ -585,6 +634,7 @@ private fun SearchScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen:
                         }
                     }
                 }
+                if (tab == 0) item { ShelfTitle(t.songsTab) }
                 songItems(list, failed, conn, t.nothingFound, searched)
                 if (!list.isNullOrEmpty() && session?.hasMore == true) {
                     item(key = "mas-${list.size}") {
@@ -700,16 +750,19 @@ private fun DetailScreen(id: String, conn: PlayerConnection, onBack: () -> Unit)
     val recents by MusicRepo.recents.collectAsState()
     val manada = if (id.startsWith("manada:")) Manadas.byKey(id.removePrefix("manada:")) else null
     val artist = if (id.startsWith("artist:")) id.removePrefix("artist:") else null
+    val albumUrl = if (id.startsWith("album:")) id.removePrefix("album:") else null
+    var albumInfo by remember(id) { mutableStateOf(albumUrl?.let { MusicRepo.album(it) }) }
 
     var loaded by remember(id) { mutableStateOf<List<Song>?>(null) }
     var failed by remember(id) { mutableStateOf(false) }
     LaunchedEffect(id) {
-        if (manada != null || artist != null || id == "top") {
+        if (manada != null || artist != null || albumUrl != null || id == "top") {
             val r = withContext(Dispatchers.IO) {
                 runCatching {
                     when {
                         manada != null -> MusicRepo.manada(manada.key)
                         artist != null -> MusicRepo.artistSongs(artist)
+                        albumUrl != null -> MusicRepo.albumSongs(albumUrl).also { albumInfo = MusicRepo.album(albumUrl) }
                         else -> MusicRepo.search(TOP_QUERY)
                     }
                 }
@@ -724,6 +777,7 @@ private fun DetailScreen(id: String, conn: PlayerConnection, onBack: () -> Unit)
         else -> loaded
     }
     val title = when {
+        albumUrl != null -> albumInfo?.name ?: t.album
         artist != null -> artist
         manada != null -> manada.genre
         id == "liked" -> t.liked
@@ -746,6 +800,7 @@ private fun DetailScreen(id: String, conn: PlayerConnection, onBack: () -> Unit)
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Box(Modifier.size(220.dp).clip(if (artist != null) CircleShape else RoundedCornerShape(6.dp))) {
                         when {
+                            albumUrl != null -> Thumb(albumInfo?.thumb ?: "", 220.dp, 0.dp)
                             artist != null -> AsyncImage(
                                 model = MusicRepo.artistThumb(artist), contentDescription = null,
                                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().background(p.card),
@@ -763,7 +818,8 @@ private fun DetailScreen(id: String, conn: PlayerConnection, onBack: () -> Unit)
                     LogoBadge(20.dp)
                     Text(
                         "  MambaMusic" + (songs?.let { " · ${it.size} ${t.songs}" } ?: "") +
-                            (manada?.let { " · ${it.emoji} ${it.desc}" } ?: ""),
+                            (manada?.let { " · ${it.emoji} ${it.desc}" } ?: "") +
+                            (albumInfo?.let { a -> listOf(a.artist, a.year).filter { it.isNotBlank() }.joinToString(" · ", prefix = " · ") } ?: ""),
                         color = p.muted, fontSize = 13.sp,
                     )
                 }

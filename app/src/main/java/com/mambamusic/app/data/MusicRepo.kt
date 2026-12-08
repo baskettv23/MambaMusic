@@ -11,6 +11,8 @@ import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
@@ -147,6 +149,64 @@ object MusicRepo {
             .distinctBy { it.name.lowercase() }
             .take(10)
             .onEach { artistThumbs[it.name] = it.thumb }
+    }
+
+    /** Un álbum de YouTube Music. */
+    data class Album(val name: String, val artist: String, val thumb: String, val url: String, val year: String = "")
+
+    private val albums = ConcurrentHashMap<String, Album>()
+    fun album(url: String): Album? = albums[url]
+
+    /** Busca álbumes. */
+    fun searchAlbums(query: String): List<Album> {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        val service = ServiceList.YouTube
+        val handler = service.searchQHFactory.fromQuery(
+            q, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_ALBUMS), ""
+        )
+        return SearchInfo.getInfo(service, handler).relatedItems
+            .filterIsInstance<PlaylistInfoItem>()
+            .map {
+                Album(
+                    name = it.name ?: "",
+                    artist = cleanArtist(it.uploaderName),
+                    thumb = it.thumbnails.maxByOrNull { t -> t.height }?.url ?: "",
+                    url = it.url,
+                    year = it.description?.content?.let { d -> Regex("(19|20)\\d{2}").find(d)?.value } ?: "",
+                )
+            }
+            .filter { it.name.isNotBlank() }
+            .distinctBy { it.url }
+            .take(20)
+            .onEach { albums[it.url] = it }
+    }
+
+    /** Todas las canciones de un álbum, en orden. */
+    fun albumSongs(url: String): List<Song> {
+        val service = ServiceList.YouTube
+        val info = PlaylistInfo.getInfo(service, url)
+        val cover = albums[url]?.thumb?.ifBlank { null }
+            ?: info.thumbnails.maxByOrNull { it.height }?.url
+        if (albums[url] == null) {
+            albums[url] = Album(info.name ?: "", cleanArtist(info.uploaderName), cover ?: "", url)
+        }
+        val items = info.relatedItems.toMutableList()
+        var next = info.nextPage
+        var guard = 0
+        while (Page.isValid(next) && guard < 10) {
+            val page = PlaylistInfo.getMoreItems(service, url, next)
+            items += page.items
+            next = page.nextPage
+            guard++
+        }
+        val artist = albums[url]?.artist.orEmpty()
+        return toSongs(items).map { song ->
+            song.copy(
+                thumb = cover ?: song.thumb,
+                artist = song.artist.ifBlank { artist },
+            )
+        }.onEach { songCache[it.id] = it }
     }
 
     /** Todo lo de un artista: muchas páginas de canciones, primero las suyas. */

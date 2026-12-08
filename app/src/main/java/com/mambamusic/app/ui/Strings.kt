@@ -80,6 +80,10 @@ data class Txt(
     val sourceDesc: String = "YouTube Music por InnerTube (cliente ANDROID_VR, como VIVI Music). Si falla, entra NewPipe de respaldo.",
     val queue: String = "En cola",
     val christian: String = "Música cristiana",
+    val songsTab: String = "Canciones",
+    val albumsTab: String = "Álbumes",
+    val artistsTab: String = "Artistas",
+    val album: String = "Álbum",
 )
 
 val Espanol = Txt(
@@ -219,6 +223,10 @@ val English = EnglishBase.copy(
     sourceDesc = "YouTube Music via InnerTube (ANDROID_VR client, like VIVI Music). NewPipe steps in if it fails.",
     queue = "Up next",
     christian = "Christian music",
+    songsTab = "Songs",
+    albumsTab = "Albums",
+    artistsTab = "Artists",
+    album = "Album",
 )
 
 val LocalTxt = staticCompositionLocalOf { Espanol }
