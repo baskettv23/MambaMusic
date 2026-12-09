@@ -101,14 +101,22 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         Settings.init(this)
         MusicRepo.init(this)
+        com.mambamusic.app.data.Library.init(this)
+        Downloads.init(this)
 
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(
+                    // Primero las descargas, después lo guardado al escuchar, y si no, internet.
                     CacheDataSource.Factory()
-                        .setCache(AudioCache.get(this))
-                        .setUpstreamDataSourceFactory(YtDataSource.Factory(MusicRepo.http))
-                        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                        .setCache(Downloads.cache)
+                        .setCacheWriteDataSinkFactory(null)
+                        .setUpstreamDataSourceFactory(
+                            CacheDataSource.Factory()
+                                .setCache(AudioCache.get(this))
+                                .setUpstreamDataSourceFactory(YtDataSource.Factory(MusicRepo.http))
+                                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                        )
                 )
             )
             .setAudioAttributes(
@@ -310,12 +318,28 @@ class PlaybackService : MediaLibraryService() {
                     listOf(
                         folder(SELVA, "🌴 Selva", "Lo más sonado"),
                         folder(GUARIDA, "🐍 Tu guarida", "Favoritos"),
+                        folder(MIXES, "✨ Mixes para ti", "Armados con lo que escuchas"),
+                        folder(PLAYLISTS, "📃 Tus playlists", null),
+                        folder(DESCARGAS, "📥 Descargas", "Sin internet"),
                         folder(HUELLAS, "🐾 Huellas", "Escuchado recientemente"),
                         folder(MANADAS, "🎵 Géneros", "Reggaetón, salsa, trap y más"),
                         folder(CRISTIANA, "✝️ Música cristiana", "Adoración, alabanzas y urbano cristiano"),
                     )
                 )
                 parentId == GUARIDA -> ok(songs(MusicRepo.favorites.value))
+                parentId == DESCARGAS -> ok(songs(Downloads.done.value))
+                parentId == PLAYLISTS -> ok(
+                    com.mambamusic.app.data.Library.playlists.value.map {
+                        folder("$PLAYLIST_PREFIX${it.id}", "📃 ${it.name}", "${it.songs.size} canciones")
+                    }
+                )
+                parentId.startsWith(PLAYLIST_PREFIX) ->
+                    ok(songs(com.mambamusic.app.data.Library.get(parentId.removePrefix(PLAYLIST_PREFIX))?.songs.orEmpty()))
+                parentId == MIXES -> ok(
+                    com.mambamusic.app.data.Library.mixes.value.map { folder("$MIX_PREFIX${it.key}", "${it.emoji} ${it.title}", it.subtitle) }
+                )
+                parentId.startsWith(MIX_PREFIX) ->
+                    async { songs(com.mambamusic.app.data.Library.mixSongs(parentId.removePrefix(MIX_PREFIX))) }
                 parentId == HUELLAS -> ok(songs(MusicRepo.recents.value))
                 parentId == MANADAS -> ok(
                     Manadas.genres.map { folder("$MANADA_PREFIX${it.key}", "${it.emoji} ${it.genre}", it.desc) }
@@ -467,6 +491,11 @@ class PlaybackService : MediaLibraryService() {
         private const val HUELLAS = "huellas"
         private const val MANADAS = "manadas"
         private const val CRISTIANA = "cristiana"
+        private const val MIXES = "mixes"
+        private const val PLAYLISTS = "playlists"
+        private const val DESCARGAS = "descargas"
+        private const val PLAYLIST_PREFIX = "playlist:"
+        private const val MIX_PREFIX = "mix:"
         private const val MANADA_PREFIX = "manada:"
         val FAV_COMMAND = SessionCommand("mamba.FAV", Bundle.EMPTY)
         val SLEEP_COMMAND = SessionCommand("mamba.SLEEP", Bundle.EMPTY)

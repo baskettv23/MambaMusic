@@ -329,6 +329,7 @@ object MusicRepo {
         songCache[song.id] = song
         _recents.value = (listOf(song) + _recents.value.filterNot { it.id == song.id }).take(60)
         save("recents", _recents.value)
+        Library.recordPlay(song)
     }
 
     private fun load(key: String): List<Song> = try {

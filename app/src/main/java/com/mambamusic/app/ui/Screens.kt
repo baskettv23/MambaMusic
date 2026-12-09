@@ -43,6 +43,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DownloadForOffline
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.RemoveCircleOutline
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
@@ -114,6 +121,8 @@ import com.mambamusic.app.data.MusicRepo
 import com.mambamusic.app.data.Settings as AppPrefs
 import com.mambamusic.app.data.Song
 import com.mambamusic.app.data.formatDuration
+import com.mambamusic.app.data.Library
+import com.mambamusic.app.playback.Downloads
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -189,6 +198,8 @@ fun MambaRoot(conn: PlayerConnection) {
         ) { FullPlayer(conn) { showPlayer = false } }
 
         if (UpdateUi.showPrompt) UpdatePrompt()
+        PlaylistDialogs()
+        Toast()
     }
 }
 
@@ -238,6 +249,8 @@ private fun HomeScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen: (
     val t = LocalTxt.current
     val recents by MusicRepo.recents.collectAsState()
     val favs by MusicRepo.favorites.collectAsState()
+    val mixes by Library.mixes.collectAsState()
+    val playlists by Library.playlists.collectAsState()
     var top by remember { mutableStateOf<List<Song>>(emptyList()) }
     LaunchedEffect(Unit) {
         top = withContext(Dispatchers.IO) { runCatching { MusicRepo.search(TOP_QUERY) }.getOrDefault(emptyList()) }
@@ -286,6 +299,35 @@ private fun HomeScreen(conn: PlayerConnection, onSettings: () -> Unit, onOpen: (
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { tile -> Box(Modifier.weight(1f)) { tile() } }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        if (mixes.isNotEmpty()) {
+            item { ShelfTitle("✨ ${t.mixes}") }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(mixes) { m ->
+                        Column(Modifier.width(150.dp).clickable { onOpen("mix:${m.key}") }) {
+                            Box(Modifier.clip(RoundedCornerShape(6.dp))) { MixCover(m, 150.dp) }
+                            Text(m.subtitle, fontSize = 13.sp, color = p.muted, maxLines = 2,
+                                modifier = Modifier.padding(top = 8.dp))
+                        }
+                    }
+                }
+            }
+        }
+        if (playlists.isNotEmpty()) {
+            item { ShelfTitle("📃 ${t.playlists}") }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(playlists) { pl ->
+                        Column(Modifier.width(150.dp).clickable { onOpen("playlist:${pl.id}") }) {
+                            Box(Modifier.clip(RoundedCornerShape(6.dp))) { PlaylistCover(pl, 150.dp) }
+                            Text(pl.name, fontSize = 14.sp, color = p.text, fontWeight = FontWeight.Bold, maxLines = 1,
+                                modifier = Modifier.padding(top = 8.dp))
+                        }
                     }
                 }
             }
@@ -675,6 +717,8 @@ private fun LibraryScreen(onSettings: () -> Unit, onOpen: (String) -> Unit) {
     val t = LocalTxt.current
     val favs by MusicRepo.favorites.collectAsState()
     val recents by MusicRepo.recents.collectAsState()
+    val playlists by Library.playlists.collectAsState()
+    val downloads by Downloads.done.collectAsState()
     var filter by rememberSaveable { mutableStateOf(0) } // 0 todo, 1 manadas
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -692,7 +736,24 @@ private fun LibraryScreen(onSettings: () -> Unit, onOpen: (String) -> Unit) {
         LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
             if (filter == 0) {
                 item {
+                    LibraryRow(t.createPlaylist, t.newPlaylist, onClick = { PlaylistUi.naming = null to emptyList() }) {
+                        Box(Modifier.size(64.dp).background(p.card), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.Add, null, tint = p.text, modifier = Modifier.size(30.dp))
+                        }
+                    }
+                }
+                item {
                     LibraryRow(t.liked, "🐍 ${favs.size} ${t.songs}", onClick = { onOpen("liked") }) { LikedCover(64.dp) }
+                }
+                item {
+                    LibraryRow(t.downloads, "${downloads.size} ${t.songs} · ${t.downloadsDesc}", onClick = { onOpen("downloads") }) {
+                        EmojiCover("📥", Color(0xFF1E8C5A), 64.dp)
+                    }
+                }
+                items(playlists) { pl ->
+                    LibraryRow(pl.name, "${t.playlists.dropLast(1)} · ${pl.songs.size} ${t.songs}", onClick = { onOpen("playlist:${pl.id}") }) {
+                        PlaylistCover(pl, 64.dp)
+                    }
                 }
                 item {
                     LibraryRow(t.recents, "${recents.size} ${t.songs}", onClick = { onOpen("recents") }) {
@@ -752,17 +813,26 @@ private fun DetailScreen(id: String, conn: PlayerConnection, onBack: () -> Unit)
     val artist = if (id.startsWith("artist:")) id.removePrefix("artist:") else null
     val albumUrl = if (id.startsWith("album:")) id.removePrefix("album:") else null
     var albumInfo by remember(id) { mutableStateOf(albumUrl?.let { MusicRepo.album(it) }) }
+    val playlistId = if (id.startsWith("playlist:")) id.removePrefix("playlist:") else null
+    val mixKey = if (id.startsWith("mix:")) id.removePrefix("mix:") else null
+    val mix = mixKey?.let { Library.mix(it) }
+    val playlists by Library.playlists.collectAsState()
+    val playlist = playlistId?.let { pid -> playlists.firstOrNull { it.id == pid } }
+    val downloadsDone by Downloads.done.collectAsState()
+    val downloading by Downloads.progress.collectAsState()
+    var plMenu by remember { mutableStateOf(false) }
 
     var loaded by remember(id) { mutableStateOf<List<Song>?>(null) }
     var failed by remember(id) { mutableStateOf(false) }
     LaunchedEffect(id) {
-        if (manada != null || artist != null || albumUrl != null || id == "top") {
+        if (manada != null || artist != null || albumUrl != null || mixKey != null || id == "top") {
             val r = withContext(Dispatchers.IO) {
                 runCatching {
                     when {
                         manada != null -> MusicRepo.manada(manada.key)
                         artist != null -> MusicRepo.artistSongs(artist)
                         albumUrl != null -> MusicRepo.albumSongs(albumUrl).also { albumInfo = MusicRepo.album(albumUrl) }
+                        mixKey != null -> Library.mixSongs(mixKey)
                         else -> MusicRepo.search(TOP_QUERY)
                     }
                 }
@@ -771,12 +841,17 @@ private fun DetailScreen(id: String, conn: PlayerConnection, onBack: () -> Unit)
             failed = r.isFailure
         }
     }
-    val songs: List<Song>? = when (id) {
-        "liked" -> favs
-        "recents" -> recents
+    val songs: List<Song>? = when {
+        id == "liked" -> favs
+        id == "recents" -> recents
+        id == "downloads" -> downloadsDone
+        playlistId != null -> playlist?.songs ?: emptyList()
         else -> loaded
     }
     val title = when {
+        playlistId != null -> playlist?.name ?: t.playlists
+        mix != null -> mix.title
+        id == "downloads" -> t.downloads
         albumUrl != null -> albumInfo?.name ?: t.album
         artist != null -> artist
         manada != null -> manada.genre
@@ -786,7 +861,9 @@ private fun DetailScreen(id: String, conn: PlayerConnection, onBack: () -> Unit)
     }
     val color = when {
         manada != null -> Color(manada.color)
+        mix != null -> Color(mix.color)
         id == "liked" -> Color(0xFF5038A0)
+        id == "downloads" -> Color(0xFF1E8C5A)
         else -> p.accent
     }
 
@@ -800,6 +877,9 @@ private fun DetailScreen(id: String, conn: PlayerConnection, onBack: () -> Unit)
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Box(Modifier.size(220.dp).clip(if (artist != null) CircleShape else RoundedCornerShape(6.dp))) {
                         when {
+                            playlist != null -> PlaylistCover(playlist, 220.dp)
+                            mix != null -> MixCover(mix, 220.dp)
+                            id == "downloads" -> EmojiCover("📥", color, 220.dp)
                             albumUrl != null -> Thumb(albumInfo?.thumb ?: "", 220.dp, 0.dp)
                             artist != null -> AsyncImage(
                                 model = MusicRepo.artistThumb(artist), contentDescription = null,
@@ -825,6 +905,37 @@ private fun DetailScreen(id: String, conn: PlayerConnection, onBack: () -> Unit)
                 }
                 val list = songs
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // Descargar todo
+                    if (!list.isNullOrEmpty() && id != "downloads") {
+                        val all = list.all { s -> downloadsDone.any { it.id == s.id } }
+                        val busy = list.any { downloading.containsKey(it.id) }
+                        IconButton(onClick = { if (!all) Downloads.download(list) }) {
+                            when {
+                                all -> Icon(Icons.Filled.DownloadDone, t.downloadAll, tint = p.accent, modifier = Modifier.size(28.dp))
+                                busy -> CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                                else -> Icon(Icons.Filled.DownloadForOffline, t.downloadAll, tint = p.muted, modifier = Modifier.size(28.dp))
+                            }
+                        }
+                    }
+                    // Guardar en una playlist
+                    if (!list.isNullOrEmpty() && playlistId == null) {
+                        IconButton(onClick = { PlaylistUi.adding = list }) {
+                            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, t.addToPlaylist, tint = p.muted, modifier = Modifier.size(28.dp))
+                        }
+                    }
+                    if (playlist != null) {
+                        Box {
+                            IconButton(onClick = { plMenu = true }) { Icon(Icons.Filled.MoreVert, null, tint = p.muted) }
+                            DropdownMenu(expanded = plMenu, onDismissRequest = { plMenu = false }) {
+                                DropdownMenuItem(text = { Text(t.rename) }, onClick = {
+                                    PlaylistUi.naming = playlist.id to emptyList(); plMenu = false
+                                })
+                                DropdownMenuItem(text = { Text(t.delete) }, onClick = {
+                                    Library.delete(playlist.id); plMenu = false; onBack()
+                                })
+                            }
+                        }
+                    }
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = { if (!list.isNullOrEmpty()) conn.playList(list.shuffled(), 0, title) }) {
                         Icon(Icons.Filled.Shuffle, null, tint = p.accent, modifier = Modifier.size(28.dp))
@@ -838,7 +949,17 @@ private fun DetailScreen(id: String, conn: PlayerConnection, onBack: () -> Unit)
                 }
             }
         }
-        songItems(songs, failed, conn, if (id == "liked") t.emptyLiked else if (id == "recents") t.emptyRecents else t.nothingFound, title)
+        songItems(
+            songs, failed, conn,
+            when {
+                id == "liked" -> t.emptyLiked
+                id == "recents" -> t.emptyRecents
+                id == "downloads" -> t.emptyDownloads
+                playlistId != null -> t.emptyPlaylist
+                else -> t.nothingFound
+            },
+            title, playlistId,
+        )
     }
 }
 
@@ -855,13 +976,14 @@ private fun SongList(songs: List<Song>?, failed: Boolean, conn: PlayerConnection
 
 private fun androidx.compose.foundation.lazy.LazyListScope.songItems(
     songs: List<Song>?, failed: Boolean, conn: PlayerConnection, emptyText: String, from: String,
+    playlistId: String? = null,
 ) {
     when {
         songs == null -> item { Loading() }
         failed -> item { Empty("🦖", null) }
         songs.isEmpty() -> item { Empty("🦗", emptyText) }
         else -> itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
-            SongRow(s, conn) { conn.playList(songs, i, from) }
+            SongRow(s, conn, playlistId) { conn.playList(songs, i, from) }
         }
     }
 }
@@ -886,13 +1008,17 @@ private fun Empty(emoji: String, text: String?) {
 }
 
 @Composable
-private fun SongRow(s: Song, conn: PlayerConnection, onClick: () -> Unit) {
+private fun SongRow(s: Song, conn: PlayerConnection, playlistId: String? = null, onClick: () -> Unit) {
     val p = LocalPalette.current
     val t = LocalTxt.current
     val favs by MusicRepo.favorites.collectAsState()
     val favorite = favs.any { it.id == s.id }
     val playing = conn.current?.id == s.id
     var menu by remember { mutableStateOf(false) }
+    val done by Downloads.done.collectAsState()
+    val progress by Downloads.progress.collectAsState()
+    val downloaded = done.any { it.id == s.id }
+    val downloading = progress[s.id]
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -902,6 +1028,14 @@ private fun SongRow(s: Song, conn: PlayerConnection, onClick: () -> Unit) {
             Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp,
                 color = if (playing) p.accent else p.text)
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (downloaded) {
+                    Icon(Icons.Filled.DownloadForOffline, null, tint = p.accent, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                } else if (downloading != null) {
+                    CircularProgressIndicator(progress = { downloading }, color = p.accent, strokeWidth = 2.dp,
+                        modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(5.dp))
+                }
                 if (favorite) {
                     Icon(Icons.Filled.Favorite, null, tint = p.accent, modifier = Modifier.size(13.dp))
                     Spacer(Modifier.width(4.dp))
@@ -922,6 +1056,23 @@ private fun SongRow(s: Song, conn: PlayerConnection, onClick: () -> Unit) {
                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null) },
                     onClick = { conn.playNext(s); menu = false },
                 )
+                DropdownMenuItem(
+                    text = { Text(t.addToPlaylist) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) },
+                    onClick = { PlaylistUi.adding = listOf(s); menu = false },
+                )
+                DropdownMenuItem(
+                    text = { Text(if (downloaded) t.removeDownload else t.download) },
+                    leadingIcon = { Icon(if (downloaded) Icons.Filled.DeleteOutline else Icons.Filled.Download, null) },
+                    onClick = { if (downloaded) Downloads.remove(s) else Downloads.download(listOf(s)); menu = false },
+                )
+                if (playlistId != null) {
+                    DropdownMenuItem(
+                        text = { Text(t.removeFromPlaylist) },
+                        leadingIcon = { Icon(Icons.Filled.RemoveCircleOutline, null) },
+                        onClick = { com.mambamusic.app.data.Library.remove(playlistId, s.id); menu = false },
+                    )
+                }
             }
         }
     }
